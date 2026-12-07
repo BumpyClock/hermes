@@ -38,7 +38,6 @@ func configuredOptions(tb testing.TB) parser.ParserOptions {
     }
     options := *parser.DefaultParserOptions()
     options.Definitions = snapshot
-    options.DefinitionsConfigured = true
     return options
 }
 func configuredExtractor(host string) string {
