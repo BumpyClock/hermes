@@ -267,10 +267,12 @@ operation. They do not silently trigger generic output.
 Cancellation/deadline causes remain inspectable and retain the existing timeout
 classification instead of becoming extraction failures.
 
-Exceeding a transform resource limit is not an operation failure. When the
-selected content or any step exceeds a limit in the table below, including the
-per-value byte and JSON limits, the parser discards the definition's work for
-that document and runs generic extraction. `Parse` and `ParseHTML` then return
+Exceeding a transform resource limit is not an operation failure. Five limits
+in the table below apply while a document is processed: `MaxValueBytes`,
+`MaxContentNodes`, `MaxContentDepth`, `MaxTransformWork` and `MaxJSONDepth`.
+The other five reject a definition in `LoadDefinitions`. When the selected
+content or any step exceeds one of the five document limits, the parser
+discards the definition's work for that document and runs generic extraction. `Parse` and `ParseHTML` then return
 no error and the same `Result` as a client without a snapshot returns for that
 input: definition metadata is not kept, and the generic
 [last-resort fallback](hermes.md#parsing) applies. `Result` does not record
