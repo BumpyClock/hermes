@@ -66,9 +66,20 @@ activated. Diagnostics from managed definitions, including
 `example.yaml`) rather than a filesystem path. Each startup revalidates the
 cached manifest/archive bytes, engine capabilities, and definitions of any
 snapshot it returns. A release tag
-whose known archive digest changes is rejected. The loader does not alter local
-definition directories, merge local and managed sources, remove cached releases,
-or replace existing clients.
+whose known archive digest changes is rejected.
+
+After a validated download, the stored snapshot for that version and digest
+holds exactly the downloaded `manifest.json` and archive bytes. If the stored
+copy is missing, truncated, altered, or not a real directory, the loader
+replaces it under the cache lock. It writes the new copy to a staging
+directory first, then moves the damaged entry aside and renames the new copy
+into place. A crash during the replacement leaves either no snapshot or an
+ignored staging leftover, never a partly written snapshot. A replacement
+never follows a symbolic link out of the cache. The next startup without the
+publisher can then fall back to the repaired cache.
+
+The loader does not alter local definition directories, merge local and
+managed sources, remove intact cached releases, or replace existing clients.
 
 Managed cache coordination uses advisory process locks on macOS and supported
 BSD/Linux targets, and `LockFileEx` on Windows. Lock waits honor the caller

@@ -599,6 +599,111 @@ func TestLoadManagedDefinitionsRejectsIncompatibleAndCorruptCache(t *testing.T) 
 	}
 }
 
+// A damaged stored snapshot must not survive a successful download, or the next
+// startup without the publisher has no intact cache to fall back to.
+func TestLoadManagedDefinitionsRepairsDamagedCachedSnapshot(t *testing.T) {
+	manifest, archive := managedBundle(t)
+	digest := digestFromManifest(t, manifest)
+	modes := map[string]func(cache string, transport http.RoundTripper) ManagedDefinitionsOptions{
+		"pinned": func(cache string, transport http.RoundTripper) ManagedDefinitionsOptions {
+			return ManagedDefinitionsOptions{Version: "synthetic-1", CacheDirectory: cache, Transport: transport}
+		},
+		"automatic": func(cache string, transport http.RoundTripper) ManagedDefinitionsOptions {
+			return ManagedDefinitionsOptions{Automatic: true, CacheDirectory: cache, Transport: transport}
+		},
+	}
+	online := map[string]http.RoundTripper{
+		"pinned": managedReleaseTransport(t, "synthetic-1", manifest, archive),
+		"automatic": managedAutomaticTransport(t, []automaticRelease{
+			{tag: "synthetic-1", publishedAt: "2026-01-01T00:00:00Z", manifest: manifest, archive: archive},
+		}),
+	}
+	offline := managedTransport(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("publisher unreachable")
+	})
+	damages := map[string]func(t *testing.T, directory string){
+		"truncated archive": func(t *testing.T, directory string) {
+			if err := os.Truncate(filepath.Join(directory, "bundle.tar"), 1000); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"missing archive": func(t *testing.T, directory string) {
+			if err := os.Remove(filepath.Join(directory, "bundle.tar")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"truncated manifest": func(t *testing.T, directory string) {
+			if err := os.Truncate(filepath.Join(directory, "manifest.json"), 100); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"manifest for another digest": func(t *testing.T, directory string) {
+			other := bytes.ReplaceAll(manifest, []byte(digest), []byte(strings.Repeat("a", 64)))
+			if err := os.WriteFile(filepath.Join(directory, "manifest.json"), other, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"symlink outside the cache": func(t *testing.T, directory string) {
+			outside := t.TempDir()
+			sentinel := filepath.Join(outside, "bundle.tar")
+			if err := os.WriteFile(sentinel, []byte("outside"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(directory); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, directory); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			t.Cleanup(func() {
+				entries, err := os.ReadDir(outside)
+				got, readErr := os.ReadFile(sentinel)
+				if err != nil || len(entries) != 1 || readErr != nil || string(got) != "outside" {
+					t.Errorf("repair wrote outside the cache: entries %v, sentinel %q", entries, got)
+				}
+			})
+		},
+	}
+	for mode, options := range modes {
+		for name, damage := range damages {
+			t.Run(mode+"/"+name, func(t *testing.T) {
+				cache := managedTestCache(t)
+				if _, err := LoadManagedDefinitions(context.Background(), options(cache, online[mode])); err != nil {
+					t.Fatal(err)
+				}
+				directory := filepath.Join(cache, "snapshots", "synthetic-1", digest)
+				damage(t, directory)
+
+				repaired, err := LoadManagedDefinitions(context.Background(), options(cache, online[mode]))
+				if err != nil {
+					t.Fatalf("online load over damaged cache: %v", err)
+				}
+				if repaired.Snapshot == nil || repaired.Digest != digest || repaired.CacheStatus != "activated" || repaired.Warning != nil {
+					t.Fatalf("online load over damaged cache = %+v", repaired)
+				}
+				for file, want := range map[string][]byte{"bundle.tar": archive, "manifest.json": manifest} {
+					got, err := os.ReadFile(filepath.Join(directory, file))
+					if err != nil || !bytes.Equal(got, want) {
+						t.Fatalf("stored %s after repair: %d bytes, err %v; want the %d validated bytes", file, len(got), err, len(want))
+					}
+				}
+				entries, err := os.ReadDir(filepath.Join(cache, "snapshots", "synthetic-1"))
+				if err != nil || len(entries) != 1 || entries[0].Name() != digest {
+					t.Fatalf("snapshot entries after repair = %v, err %v; want only %s", entries, err, digest)
+				}
+
+				fallback, err := LoadManagedDefinitions(context.Background(), options(cache, offline))
+				if err != nil {
+					t.Fatalf("offline load after repair: %v", err)
+				}
+				if fallback.Snapshot == nil || fallback.Digest != digest || fallback.UpdateStatus != "cache-after-failure" || fallback.Warning == nil {
+					t.Fatalf("offline load after repair = %+v", fallback)
+				}
+			})
+		}
+	}
+}
+
 func TestLoadManagedDefinitionsConcurrentPinnedStartup(t *testing.T) {
 	manifest, archive := managedBundle(t)
 	cache := managedTestCache(t)
