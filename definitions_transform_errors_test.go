@@ -91,7 +91,7 @@ func TestDefinitionsTransformOptionalMisses(t *testing.T) {
 	}
 }
 
-func TestDefinitionsTransformRuntimeLimits(t *testing.T) {
+func TestDefinitionsTransformRuntimeLimitsUseGenericExtraction(t *testing.T) {
 	support := DefinitionCapabilities()
 	tests := []struct{ name, source, operation string }{
 		{"oversized input", `<p title="` + strings.Repeat("a", support.MaxValueBytes+1) + `">Value</p>`, "string.replace: {attribute: title, old: a, new: b}"},
@@ -106,12 +106,7 @@ func TestDefinitionsTransformRuntimeLimits(t *testing.T) {
 			if test.name == "work budget" {
 				steps += steps
 			}
-			s := transformDefinitions(t, steps)
-			r, err := New(WithDefinitions(s)).ParseHTML(context.Background(), "<article>"+test.source+"</article>", "https://93.184.216.34/story")
-			var pe *ParseError
-			if r != nil || !errors.Is(err, ErrDefinitionTransformLimit) || !errors.As(err, &pe) || pe.Code != ErrExtract {
-				t.Fatalf("limit not surfaced: %+v, %v", r, err)
-			}
+			requireGenericFallback(t, steps, "<article>"+test.source+"</article>")
 		})
 	}
 }

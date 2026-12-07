@@ -34,6 +34,8 @@ content:
    source-order deduplication and outermost selected roots.
 2. Check the selected content's resource limits and copy it into an isolated
    container. Execute all steps against this combined copy in YAML order.
+   Content over a limit is not transformed; generic extraction handles that
+   document instead.
 3. Snapshot each step's matching elements once, in document order. Process deeper
    elements first, with stable document-order ties. Check conditions immediately
    before each operation, so a parent's predicate observes earlier child changes.
@@ -184,8 +186,10 @@ characters remain text and final sanitization still applies.
 `required` defaults to false for attribute inputs. Missing optional inputs skip
 the operation or fail the predicate normally. Missing required attributes,
 empty/whitespace-only required values, required captures that do not match or
-capture only whitespace, malformed present numeric values, invalid URLs and
-resource-limit violations fail extraction. An optional regex with no matching
+capture only whitespace, malformed present numeric values and invalid URLs fail
+extraction. A resource-limit violation, including one on an optional input,
+instead [falls back to generic extraction](#errors-and-bounded-work). An
+optional regex with no matching
 capture leaves the attribute unchanged. An unmatched selector always skips the
 step, even when the operation would require an input.
 
@@ -260,9 +264,20 @@ operation. They do not silently trigger generic output.
 `errors.As(err, &operationError)` with `*hermes.DefinitionOperationError` exposes
 `Source`, `Site`, one-based `Step`, `Operation`, `Line`, `Column` and `Err`.
 `Unwrap` preserves the cause, including numeric and URL parser errors.
-`errors.Is(err, hermes.ErrDefinitionTransformLimit)` identifies resource failures.
 Cancellation/deadline causes remain inspectable and retain the existing timeout
 classification instead of becoming extraction failures.
+
+Exceeding a transform resource limit is not an operation failure. When the
+selected content or any step exceeds a limit in the table below, including the
+per-value byte and JSON limits, the parser discards the definition's work for
+that document and runs generic extraction. `Parse` and `ParseHTML` then return
+no error and the same `Result` as a client without a snapshot returns for that
+input: definition metadata is not kept, and the generic
+[last-resort fallback](hermes.md#parsing) applies. `Result` does not record
+that the fallback happened. `hermes.ErrDefinitionTransformLimit` remains
+exported, but parsing no longer returns it. Cancellation that arrives before a
+limit is reached is still reported. Metadata `text_capture` limits are separate
+and still fail extraction.
 
 | `DefinitionCapabilities()` field | Enforced maximum |
 | --- | ---: |
@@ -298,9 +313,10 @@ scalar/CSS limit.
 The node and work ceilings are calibrated for complete normal article roots,
 including headings, lists, figures and tables, rather than requiring lossy
 paragraph-only selection to fit an earlier 10,000-node cap. They remain finite:
-over-limit trees and work still fail explicitly, and no site receives a special
-exception. Synthetic boundary cases cover both the normal full-article range
-and hard failures above these ceilings.
+over-limit trees and work are never transformed, those documents use generic
+extraction, and no site receives a special exception. Synthetic boundary cases
+cover both the normal full-article range and generic fallback above these
+ceilings.
 
 `DefinitionCapabilities().Capabilities` contains operation and condition IDs:
 `transform.` plus each operation key in the table, and

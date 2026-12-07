@@ -52,6 +52,10 @@ release is available.
 Loaded definitions supply site selectors and bounded transforms; missing fields
 retain generic fallback. Genuine transform failures return `ErrExtract` with a
 contextual error chain rather than hiding the failure behind generic output.
+A transform resource limit is the one exception. When a document exceeds a
+[transform limit](../api/definition-transforms.md#errors-and-bounded-work), its
+definition is set aside for that document. The result equals generic-only
+extraction of the same input, with no error.
 Cancellation, timeout, and SSRF checks still apply. Turning off a definition's
 default cleaner does not turn off sanitization.
 
@@ -84,9 +88,9 @@ engine/corpus pair being deployed.
 
 | Outcome | Action |
 | --- | --- |
-| Generic output where a site rule was expected | Verify that the client received a snapshot and that its host matches a declared host or alias. There is no legacy registry fallback. |
+| Generic output where a site rule was expected | Verify that the client received a snapshot and that its host matches a declared host or alias. There is no legacy registry fallback. A matched document that exceeds a transform resource limit also gets generic output, so compare its selected content with the `DefinitionCapabilities()` limits. |
 | Definition loading fails | Inspect `DefinitionError` source, line, site, field, and underlying cause. Correct the source; do not continue as though it loaded. |
-| Article transform fails | Inspect `ParseError` and `DefinitionOperationError`. Required inputs and resource limits fail explicitly. |
+| Article transform fails | Inspect `ParseError` and `DefinitionOperationError`. Required inputs fail explicitly. Resource limits do not fail; that document gets generic output. |
 | Managed startup returns a warning | Record version, digest, update status, and warning. An intact cached snapshot was used; the update check did not succeed. |
 | Managed startup fails without usable cache | Restore acquisition access or deliberately provision a validated local snapshot. No article work has started. |
 | Rollback is needed | Restart with an older exact managed version or a previously approved local directory. Automatic mode is not a rollback pin. |

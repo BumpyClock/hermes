@@ -73,6 +73,9 @@ the first nonempty article or content container, `main`, `[role=main]`, or
 `body` element. This applies to every client whenever generic extraction handles
 the page, including hosts that a loaded snapshot does not match. A matched
 definition uses generic field fallback but not this last-resort fallback.
+A document that exceeds a
+[transform resource limit](definition-transforms.md#errors-and-bounded-work) is
+handled as if no definition matched, so this fallback applies to it.
 Literal fallback text is HTML-escaped for HTML output and punctuation is
 backslash-escaped for Markdown output. Plain-text output preserves literal
 characters with normalized whitespace. Text resembling markup is not promoted
@@ -127,8 +130,10 @@ See [Results](results.md) for all fields and helper methods.
 
 Genuine [YAML transform](definition-transforms.md) failures return `ErrExtract`
 without generic fallback. `DefinitionOperationError` in the error chain exposes
-the definition source, site, one-based step and underlying cause. Cancellation
-and timeout classifications remain unchanged.
+the definition source, site, one-based step and underlying cause. Exceeding a
+transform resource limit is not a failure: that document gets generic
+extraction and no error. Cancellation and timeout classifications remain
+unchanged.
 
 ```go
 type ErrorCode int
