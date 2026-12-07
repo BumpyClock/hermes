@@ -36,7 +36,11 @@ inventory at startup. Hermes rejects draft and prerelease entries, validates
 each candidate's manifest and current engine capabilities, and selects the
 newest compatible release by GitHub `published_at` timestamp; equal timestamps
 break ties by descending release tag. This is not a SemVer comparison and does
-not use a blind "latest" endpoint. `UpdateStatus` reports `update-new`,
+not use a blind "latest" endpoint. As with an exact pin, a candidate's manifest
+`version` must equal its release tag, so a pinned restart with that tag can
+always load what automatic mode activated. A mismatch fails the update check
+(even when the release would otherwise be incompatible and skipped) and the
+loader falls back to cache. `UpdateStatus` reports `update-new`,
 `cache-current`, or `cache-after-failure`; a warning means that no successful
 update check occurred.
 

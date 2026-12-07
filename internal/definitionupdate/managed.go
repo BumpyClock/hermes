@@ -259,6 +259,11 @@ func acquireAutomatic(ctx context.Context, root string, config Config) (*definit
 		if candidateErr != nil {
 			return nil, Metadata{}, automaticFailure(ctx, fmt.Errorf("release %q manifest: %w", candidate.TagName, candidateErr))
 		}
+		// An exact pin of this tag requires the same match, so pinned rollback can
+		// always load what automatic mode activated.
+		if manifest.Version != candidate.TagName {
+			return nil, Metadata{}, automaticFailure(ctx, fmt.Errorf("release manifest version %q does not match release tag %q", manifest.Version, candidate.TagName))
+		}
 		if candidateErr = manifest.CheckSupport(config.Support.Schema, config.Support.Operations, config.Support.Algorithms); candidateErr != nil {
 			continue
 		}
