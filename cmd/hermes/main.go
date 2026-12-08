@@ -83,12 +83,13 @@ func runParse(cmd *cobra.Command, args []string) error {
 		hermes.WithContentType(contentType),
 	}
 	localDefinitions := definitionsDirectory != "" || flagChanged(cmd, "definitions")
-	managedDefinitions := managedDefinitionsVersion != "" || managedDefinitionsAuto || flagChanged(cmd, "managed-definitions") || flagChanged(cmd, "managed-definitions-auto")
+	pinnedDefinitions := managedDefinitionsVersion != "" || flagChanged(cmd, "managed-definitions")
+	managedDefinitions := pinnedDefinitions || managedDefinitionsAuto
 	cacheDirectory := definitionsCacheDirectory != "" || flagChanged(cmd, "definitions-cache")
 	if localDefinitions && managedDefinitions {
 		return fmt.Errorf("--definitions and --managed-definitions cannot be used together")
 	}
-	if managedDefinitionsVersion != "" && managedDefinitionsAuto {
+	if pinnedDefinitions && managedDefinitionsAuto {
 		return fmt.Errorf("--managed-definitions and --managed-definitions-auto cannot be used together")
 	}
 	if cacheDirectory && !managedDefinitions {

@@ -20,7 +20,7 @@ import (
 
 func TestLoadManagedDefinitionsPinnedReleaseAndCacheFallback(t *testing.T) {
 	manifest, archive := managedBundle(t)
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	transport := managedReleaseTransport(t, "synthetic-1", manifest, archive)
 
 	loaded, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
@@ -50,7 +50,7 @@ func TestLoadManagedDefinitionsPinnedReleaseAndCacheFallback(t *testing.T) {
 
 func TestLoadManagedDefinitionsPinnedCurrentCacheSkipsArchiveDownload(t *testing.T) {
 	manifest, archive := managedBundle(t)
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	base := managedReleaseTransport(t, "synthetic-1", manifest, archive)
 	// http.Client calls RoundTrip on the caller's goroutine, so the map needs no lock.
 	requests := map[string]int{}
@@ -100,7 +100,7 @@ func TestLoadManagedDefinitionsAutomaticFallbackSkipsCorruptNewestCache(t *testi
 	baseManifest, archive := managedBundle(t)
 	oldManifest := automaticManifest(t, baseManifest, "definition-old")
 	newManifest := automaticManifest(t, baseManifest, "definition-new")
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	for _, release := range []automaticRelease{
 		{tag: "definition-old", publishedAt: "2026-01-01T00:00:00Z", manifest: oldManifest, archive: archive},
 		{tag: "definition-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive},
@@ -150,7 +150,7 @@ func TestLoadManagedDefinitionsAutomaticSelectsChronologicalCompatibleRelease(t 
 		{tag: "definition-old", publishedAt: "2026-01-01T00:00:00Z", manifest: oldManifest, archive: archive},
 		{tag: "definition-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive},
 	}
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	transport := managedAutomaticTransport(t, releases)
 	loaded, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
 		Automatic: true, CacheDirectory: cache, Transport: transport,
@@ -207,7 +207,7 @@ func TestLoadManagedDefinitionsAutomaticPaginationAndPinnedRollback(t *testing.T
 	baseManifest, archive := managedBundle(t)
 	oldManifest := automaticManifest(t, baseManifest, "definition-old")
 	newManifest := automaticManifest(t, baseManifest, "definition-new")
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	oldTransport := managedReleaseTransport(t, "definition-old", oldManifest, archive)
 	if _, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
 		Version: "definition-old", CacheDirectory: cache, Transport: oldTransport,
@@ -224,10 +224,14 @@ func TestLoadManagedDefinitionsAutomaticPaginationAndPinnedRollback(t *testing.T
 	releases = append(releases, automaticRelease{
 		tag: "definition-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive,
 	})
-	if _, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
+	paginated, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
 		Automatic: true, CacheDirectory: cache, Transport: managedAutomaticTransport(t, releases),
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if paginated.Version != "definition-new" || paginated.UpdateStatus != "update-new" || paginated.Warning != nil {
+		t.Fatalf("automatic pagination outcome = %+v", paginated)
 	}
 
 	rolledBack, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
@@ -249,7 +253,7 @@ func TestLoadManagedDefinitionsAutomaticCacheUsesReleaseTagTieBreak(t *testing.T
 	manifestA := automaticManifest(t, baseManifest, "definition-a")
 	manifestZ := automaticManifest(t, baseManifest, "definition-z")
 	const publishedAt = "2026-01-02T00:00:00Z"
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 
 	// Activate the tag that loses the tie last, so recency of activation cannot
 	// explain the selected release.
@@ -306,7 +310,7 @@ func TestLoadManagedDefinitionsCoordinatesAutomaticAndPinnedStartup(t *testing.T
 		}
 		return automatic.RoundTrip(request)
 	})
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	type result struct {
 		loaded *ManagedDefinitions
 		err    error
@@ -340,7 +344,7 @@ func TestLoadManagedDefinitionsAutomaticRejectsManifestVersionTagMismatch(t *tes
 	baseManifest, archive := managedBundle(t)
 	oldManifest := automaticManifest(t, baseManifest, "definition-old")
 	mislabeled := automaticManifest(t, baseManifest, "definition-new")
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	mismatch := managedAutomaticTransport(t, []automaticRelease{
 		{tag: "release-new", publishedAt: "2026-01-02T00:00:00Z", manifest: mislabeled, archive: archive},
 	})
@@ -378,7 +382,7 @@ func TestLoadManagedDefinitionsAutomaticRejectsManifestVersionTagMismatch(t *tes
 
 func TestLoadManagedDefinitionsAutomaticRejectsConflictingMode(t *testing.T) {
 	_, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
-		Version: "definition-old", Automatic: true, CacheDirectory: managedTestCache(t),
+		Version: "definition-old", Automatic: true, CacheDirectory: t.TempDir(),
 	})
 	if err == nil || !strings.Contains(err.Error(), "cannot specify") {
 		t.Fatalf("conflicting managed mode = %v", err)
@@ -387,7 +391,7 @@ func TestLoadManagedDefinitionsAutomaticRejectsConflictingMode(t *testing.T) {
 
 func TestLoadManagedDefinitionsPinnedRejectsDescriptorAndManifestMismatches(t *testing.T) {
 	manifest, archive := managedBundle(t)
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	descriptorMismatch := managedTransport(func(request *http.Request) (*http.Response, error) {
 		if strings.Contains(request.URL.Path, "/releases/tags/synthetic-1") {
 			body := `{"tag_name":"other-release","draft":false,"prerelease":false,"assets":[]}`
@@ -414,7 +418,7 @@ func TestLoadManagedDefinitionsPinnedRejectsDescriptorAndManifestMismatches(t *t
 
 func TestLoadManagedDefinitionsUsesCacheForAcquisitionDeadlines(t *testing.T) {
 	manifest, archive := managedBundle(t)
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	if _, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
 		Version: "synthetic-1", CacheDirectory: cache,
 		Transport: managedReleaseTransport(t, "synthetic-1", manifest, archive),
@@ -442,7 +446,7 @@ func TestLoadManagedDefinitionsUsesCacheForAcquisitionDeadlines(t *testing.T) {
 	}
 
 	_, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
-		Version: "synthetic-1", CacheDirectory: managedTestCache(t),
+		Version: "synthetic-1", CacheDirectory: t.TempDir(),
 		Transport: managedTransport(func(*http.Request) (*http.Response, error) {
 			return nil, context.DeadlineExceeded
 		}),
@@ -454,7 +458,7 @@ func TestLoadManagedDefinitionsUsesCacheForAcquisitionDeadlines(t *testing.T) {
 
 func TestLoadManagedDefinitionsCallerCancellationDoesNotUseCache(t *testing.T) {
 	manifest, archive := managedBundle(t)
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	if _, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
 		Version: "synthetic-1", CacheDirectory: cache,
 		Transport: managedReleaseTransport(t, "synthetic-1", manifest, archive),
@@ -504,7 +508,7 @@ func TestLoadManagedDefinitionsCallerCancellationDoesNotUseCache(t *testing.T) {
 
 func TestLoadManagedDefinitionsRedactsSignedRedirects(t *testing.T) {
 	manifest, archive := managedBundle(t)
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	if _, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
 		Version: "synthetic-1", CacheDirectory: cache,
 		Transport: managedReleaseTransport(t, "synthetic-1", manifest, archive),
@@ -549,7 +553,7 @@ func TestLoadManagedDefinitionsRedactsSignedRedirects(t *testing.T) {
 	}
 
 	_, err = LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
-		Version: "synthetic-1", CacheDirectory: managedTestCache(t), Transport: redirecting,
+		Version: "synthetic-1", CacheDirectory: t.TempDir(), Transport: redirecting,
 	})
 	if err == nil || strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "untrusted.example/private") {
 		t.Fatalf("unsafe redirect error = %v", err)
@@ -561,7 +565,7 @@ func TestLoadManagedDefinitionsRedactsSignedRedirects(t *testing.T) {
 
 func TestLoadManagedDefinitionsRejectsChangedKnownIdentity(t *testing.T) {
 	manifest, archive := managedBundle(t)
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	if _, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
 		Version: "synthetic-1", CacheDirectory: cache,
 		Transport: managedReleaseTransport(t, "synthetic-1", manifest, archive),
@@ -582,7 +586,7 @@ func TestLoadManagedDefinitionsRejectsChangedKnownIdentity(t *testing.T) {
 
 func TestLoadManagedDefinitionsCancellationAndInvalidArchive(t *testing.T) {
 	manifest, archive := managedBundle(t)
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err := LoadManagedDefinitions(ctx, ManagedDefinitionsOptions{
@@ -608,14 +612,14 @@ func TestLoadManagedDefinitionsRejectsIncompatibleAndCorruptCache(t *testing.T) 
 	manifest, archive := managedBundle(t)
 	unsupported := bytes.Replace(manifest, []byte(`"metadata.text"`), []byte(`"unknown.aaaaa"`), 1)
 	_, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
-		Version: "synthetic-1", CacheDirectory: managedTestCache(t),
+		Version: "synthetic-1", CacheDirectory: t.TempDir(),
 		Transport: managedReleaseTransport(t, "synthetic-1", unsupported, archive),
 	})
 	if err == nil || !strings.Contains(err.Error(), "unsupported required operation") {
 		t.Fatalf("expected compatibility rejection, got %v", err)
 	}
 
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	if _, err = LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
 		Version: "synthetic-1", CacheDirectory: cache,
 		Transport: managedReleaseTransport(t, "synthetic-1", manifest, archive),
@@ -705,7 +709,7 @@ func TestLoadManagedDefinitionsRepairsDamagedCachedSnapshot(t *testing.T) {
 	for mode, options := range modes {
 		for name, damage := range damages {
 			t.Run(mode+"/"+name, func(t *testing.T) {
-				cache := managedTestCache(t)
+				cache := t.TempDir()
 				if _, err := LoadManagedDefinitions(context.Background(), options(cache, online[mode])); err != nil {
 					t.Fatal(err)
 				}
@@ -720,9 +724,9 @@ func TestLoadManagedDefinitionsRepairsDamagedCachedSnapshot(t *testing.T) {
 					t.Fatalf("online load over damaged cache = %+v", repaired)
 				}
 				for file, want := range map[string][]byte{"bundle.tar": archive, "manifest.json": manifest} {
-					got, err := os.ReadFile(filepath.Join(directory, file)) //nolint:gosec // The path is inside the test's temporary cache.
-					if err != nil || !bytes.Equal(got, want) {
-						t.Fatalf("stored %s after repair: %d bytes, err %v; want the %d validated bytes", file, len(got), err, len(want))
+					got, readErr := os.ReadFile(filepath.Join(directory, file)) //nolint:gosec // The path is inside the test's temporary cache.
+					if readErr != nil || !bytes.Equal(got, want) {
+						t.Fatalf("stored %s after repair: %d bytes, err %v; want the %d validated bytes", file, len(got), readErr, len(want))
 					}
 				}
 				entries, err := os.ReadDir(filepath.Join(cache, "snapshots", "synthetic-1"))
@@ -744,7 +748,7 @@ func TestLoadManagedDefinitionsRepairsDamagedCachedSnapshot(t *testing.T) {
 
 func TestLoadManagedDefinitionsConcurrentPinnedStartup(t *testing.T) {
 	manifest, archive := managedBundle(t)
-	cache := managedTestCache(t)
+	cache := t.TempDir()
 	var calls atomic.Int32
 	transport := managedReleaseTransport(t, "synthetic-1", manifest, archive)
 	counted := managedTransport(func(request *http.Request) (*http.Response, error) {
@@ -962,14 +966,4 @@ func managedBundle(t *testing.T) ([]byte, []byte) {
 		t.Fatal(err)
 	}
 	return manifest, archive
-}
-
-func managedTestCache(t *testing.T) string {
-	t.Helper()
-	cache, err := os.MkdirTemp(".", ".managed-definitions-test-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(cache) })
-	return cache
 }

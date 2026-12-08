@@ -44,6 +44,18 @@ func TestManagedDefinitionFlagsRejectConflictingSourcesBeforeRequests(t *testing
 	if err == nil || err.Error() != "--managed-definitions and --managed-definitions-auto cannot be used together" {
 		t.Fatalf("conflicting managed mode error = %v", err)
 	}
+	managedDefinitionsVersion = ""
+	cmd = managedCommand(t, map[string]string{"managed-definitions": "", "managed-definitions-auto": "true"})
+	err = runParse(cmd, []string{server.URL})
+	if err == nil || err.Error() != "--managed-definitions and --managed-definitions-auto cannot be used together" {
+		t.Fatalf("empty pin with automatic mode error = %v", err)
+	}
+	managedDefinitionsAuto, definitionsCacheDirectory = false, "cache"
+	cmd = managedCommand(t, map[string]string{"managed-definitions-auto": "false", "definitions-cache": "cache"})
+	err = runParse(cmd, []string{server.URL})
+	if err == nil || err.Error() != "--definitions-cache requires --managed-definitions" {
+		t.Fatalf("disabled automatic mode with cache error = %v", err)
+	}
 	if requests.Load() != 0 {
 		t.Fatal("invalid managed CLI flags made article requests")
 	}

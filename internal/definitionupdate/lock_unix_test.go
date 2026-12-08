@@ -5,19 +5,13 @@ package definitionupdate
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
 
 func TestAcquireLockCancellationAndOwnerReleaseRecovery(t *testing.T) {
-	root, err := os.MkdirTemp(".", ".definition-lock-test-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	path := filepath.Join(root, "cache.lock")
+	path := filepath.Join(t.TempDir(), "cache.lock")
 
 	unlock, err := acquireLock(context.Background(), path)
 	if err != nil {

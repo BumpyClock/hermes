@@ -76,22 +76,8 @@ func TestFetchReleasesRejectsInvalidStablePublicationTime(t *testing.T) {
 	}
 }
 
-func testCacheRoot(t *testing.T) string {
-	t.Helper()
-	root, err := os.MkdirTemp(".", ".definitionupdate-test-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	absolute, err := filepath.Abs(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return absolute
-}
-
 func TestCacheNamesRejectCaseFoldedAliases(t *testing.T) {
-	root := testCacheRoot(t)
+	root := t.TempDir()
 	// Each name exists in one casing only, so the layout is valid on
 	// case-insensitive filesystems.
 	for _, directory := range []string{"snapshots/Alpha", "snapshots/Shared", "identities"} {
@@ -174,7 +160,7 @@ func TestLoadRejectsCaseFoldedCacheVersionAlias(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			root := testCacheRoot(t)
+			root := t.TempDir()
 			if test.seed != nil {
 				if err := test.seed(root); err != nil {
 					t.Fatal(err)
@@ -228,7 +214,7 @@ func TestLoadRejectsCaseFoldedCacheVersionAlias(t *testing.T) {
 }
 
 func TestPrepareRootCreatesOnlyCacheDirectories(t *testing.T) {
-	root, err := prepareRoot(testCacheRoot(t))
+	root, err := prepareRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
