@@ -5,9 +5,11 @@ package dom
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/andybalholm/cascadia"
 	"golang.org/x/net/html"
 )
 
@@ -37,12 +39,22 @@ func removeComments(node *html.Node) {
 // Removes non-content elements (script, style, noscript, head, meta, link) and HTML comments
 // If the result is empty, returns the original text (JavaScript behavior).
 func StripTags(text string) string {
+	return stripTags(text, false)
+}
+
+// StripTagsWithBlockBoundaries preserves visible separation between article blocks.
+func StripTagsWithBlockBoundaries(text string) string {
+	return stripTags(text, true)
+}
+
+func stripTags(text string, blockBoundaries bool) string {
 	if text == "" {
 		return text
 	}
 
-	// Fast-path: if no HTML tags present, return as-is
-	if strings.IndexByte(text, '<') == -1 {
+	// Fast-path: if no HTML tags present, return as-is. Article HTML can still
+	// hold entities without tags, for example after sanitizing removed them.
+	if strings.IndexByte(text, '<') == -1 && (!blockBoundaries || strings.IndexByte(text, '&') == -1) {
 		return text
 	}
 
@@ -50,11 +62,17 @@ func StripTags(text string) string {
 	// Previously, content was wrapped in a <span> tag to prevent parsing errors,
 	// but this is unnecessary as goquery handles text fragments correctly.
 	// If parsing fails, we return the original text as a fallback.
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader(text))
+	root, err := html.Parse(strings.NewReader(text))
 	if err != nil {
 		// If parsing fails, return original text
 		return text
 	}
+	if blockBoundaries {
+		var output strings.Builder
+		appendArticleText(&output, root)
+		return output.String()
+	}
+	doc := goquery.NewDocumentFromNode(root)
 
 	// Remove non-content elements before extracting text
 	// These elements don't contribute to visible content
@@ -75,32 +93,68 @@ func StripTags(text string) string {
 	return cleanText
 }
 
+func appendArticleText(output *strings.Builder, node *html.Node) {
+	if node.Type == html.CommentNode {
+		return
+	}
+	block := false
+	if node.Type == html.ElementNode {
+		switch node.Data {
+		case "script", "style", "noscript", "head", "meta", "link", "template":
+			return
+		case "address", "article", "aside", "blockquote", "br", "caption", "dd", "div",
+			"dl", "dt", "fieldset", "figcaption", "figure", "footer", "form",
+			"h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li",
+			"main", "nav", "ol", "p", "pre", "section", "table", "tbody", "td",
+			"tfoot", "th", "thead", "tr", "ul":
+			block = true
+		}
+	}
+	if block {
+		output.WriteByte(' ')
+	}
+	if node.Type == html.TextNode {
+		output.WriteString(node.Data)
+	}
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		appendArticleText(output, child)
+	}
+	if block {
+		output.WriteByte(' ')
+	}
+}
+
+// MetaNames is an ordered list of meta tag names, each paired with its
+// precompiled meta[name="..."] selector.
+type MetaNames struct {
+	names    []string
+	matchers []goquery.Matcher
+}
+
+// MustCompileMetaNames compiles the meta[name="..."] selector for each name in order.
+func MustCompileMetaNames(names ...string) MetaNames {
+	metaNames := MetaNames{names: names, matchers: make([]goquery.Matcher, len(names))}
+	for i, name := range names {
+		// JavaScript hardcodes type="name"; ExtractFromMeta checks "value" and "content".
+		metaNames.matchers[i] = cascadia.MustCompile(fmt.Sprintf("meta[name=\"%s\"]", name))
+	}
+	return metaNames
+}
+
 // ExtractFromMeta extracts content from HTML meta tags
 // Given a list of meta tag names to search for, find a meta tag associated.
 // This function provides 100% JavaScript compatibility.
-func ExtractFromMeta(doc *goquery.Document, metaNames []string, cachedNames []string, cleanTags bool) *string {
-	// Filter metaNames to only include names that exist in cachedNames
+func ExtractFromMeta(doc *goquery.Document, metaNames MetaNames, cachedNames []string, cleanTags bool) *string {
+	// Process only names that exist in cachedNames
 	// JavaScript uses: metaNames.filter(name => cachedNames.indexOf(name) !== -1)
 	// This maintains the order of metaNames, not cachedNames
-	var foundNames []string
-	for _, name := range metaNames {
-		for _, cached := range cachedNames {
-			if name == cached {
-				foundNames = append(foundNames, name)
-				break
-			}
+	for i, name := range metaNames.names {
+		if !slices.Contains(cachedNames, name) {
+			continue
 		}
-	}
-
-	// Process each found name in order
-	for _, name := range foundNames {
-		// JavaScript hardcodes type="name" and checks "value" attribute
-		// However, standard HTML meta tags use "content", so we check both
-		metaType := "name"
 
 		// Find meta tags with the specified name
-		selector := fmt.Sprintf("meta[%s=\"%s\"]", metaType, name)
-		nodes := doc.Find(selector)
+		nodes := doc.FindMatcher(metaNames.matchers[i])
 
 		// Get all non-empty values from both 'value' and 'content' attributes
 		var values []string

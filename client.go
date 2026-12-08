@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/BumpyClock/hermes/internal/definitions"
 	"github.com/BumpyClock/hermes/internal/parser"
 	"github.com/BumpyClock/hermes/internal/resource"
 	"github.com/BumpyClock/hermes/internal/validation"
@@ -21,6 +22,7 @@ const (
 // Client is a thread-safe, reusable parser client for extracting content from web pages.
 // It manages its own HTTP client for connection pooling and can be shared across goroutines.
 type Client struct {
+	definitions          *definitions.Snapshot
 	httpClient           *http.Client
 	httpClientProvided   bool
 	timeoutConfigured    bool
@@ -186,6 +188,8 @@ func (c *Client) wrapParseError(err error, ctx context.Context, op, url string) 
 // This centralizes the option building logic to avoid duplication.
 func (c *Client) buildParserOptions() *parser.ParserOptions {
 	return &parser.ParserOptions{
+		Definitions:          c.definitions,
+		Fallback:             true,
 		ContentType:          c.contentType,
 		Headers:              map[string]string{"User-Agent": c.userAgent},
 		HTTPClient:           c.httpClient,

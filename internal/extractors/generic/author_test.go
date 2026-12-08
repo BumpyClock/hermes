@@ -14,6 +14,7 @@
 package generic
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -113,6 +114,37 @@ func TestGenericAuthorExtractor_ExtractFromSelectors(t *testing.T) {
 			name:     "Extract from rel=author link",
 			html:     `<html><body><a rel="author" href="/author/john">John Smith</a></body></html>`,
 			expected: "John Smith",
+		},
+		{
+			name: "Ignore sidebar profile navigation without an article byline",
+			html: `<html><body><article><p>A report without a byline.</p></article>
+				<div id="sidebar_top"><div class="widget Profile"><a rel="author" href="/profile">Visit profile</a></div></div>
+				</body></html>`,
+			expected: "",
+		},
+		{
+			name: "Keep an author link when page state classes mention navigation",
+			html: `<html class="nav-ready"><body class="menu-open has-sidebar"><main><a rel="author" href="/profile">Jane Doe</a></main>
+				</body></html>`,
+			expected: "Jane Doe",
+		},
+		{
+			name: "Ignore complementary navigation while continuing to a byline",
+			html: `<html><body><div role="complementary"><a rel="author" href="/profile">Visit profile</a></div>
+				<div class="byline">By Jane Doe</div><article><p>Article body.</p></article></body></html>`,
+			expected: "Jane Doe",
+		},
+		{
+			name: "Preserve an article-local author link",
+			html: `<html><body><article><aside><a rel="author" href="/profile">John Smith</a></aside>
+				<p>Article body.</p></article></body></html>`,
+			expected: "John Smith",
+		},
+		{
+			name: "Preserve explicit author markup outside the article",
+			html: `<html><body><aside><div class="author vcard"><span class="fn">Jane Doe</span></div></aside>
+				<article><p>Article body.</p></article></body></html>`,
+			expected: "Jane Doe",
 		},
 		{
 			name: "Priority order - .entry .entry-author over .author",
@@ -468,6 +500,53 @@ func BenchmarkGenericAuthorExtractor_Extract(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		extractor.Extract(doc.Selection, metaCache)
+	}
+}
+
+// loadAuthorBenchmarkFixture parses a fixture whose only author signal is a
+// rel=author link outside the article, so extraction reaches the selector tier
+// and the candidate filter walks every ancestor.
+func loadAuthorBenchmarkFixture(b *testing.B) (*goquery.Document, []string) {
+	b.Helper()
+	source, err := os.ReadFile("../../fixtures/www.cnet.com.html")
+	if err != nil {
+		b.Fatal(err)
+	}
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(string(source)))
+	if err != nil {
+		b.Fatal(err)
+	}
+	var metaCache []string
+	seen := map[string]bool{}
+	doc.Find("meta").Each(func(_ int, meta *goquery.Selection) {
+		if name := meta.AttrOr("name", ""); name != "" && !seen[name] {
+			metaCache = append(metaCache, name)
+			seen[name] = true
+		}
+	})
+	return doc, metaCache
+}
+
+func BenchmarkAuthorExtractFixture(b *testing.B) {
+	doc, metaCache := loadAuthorBenchmarkFixture(b)
+	extractor := &GenericAuthorExtractor{}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		extractor.Extract(doc.Selection, metaCache)
+	}
+}
+
+func BenchmarkIsArticleAuthorCandidate(b *testing.B) {
+	doc, _ := loadAuthorBenchmarkFixture(b)
+	node := doc.Find("a[rel=author]")
+	if node.Length() != 1 || node.Closest("article").Length() != 0 {
+		b.Fatalf("fixture no longer has one rel=author link outside an article: %d", node.Length())
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		isArticleAuthorCandidate(node)
 	}
 }
 

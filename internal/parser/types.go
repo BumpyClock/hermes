@@ -3,10 +3,13 @@ package parser
 import (
 	"net/http"
 	"time"
+
+	"github.com/BumpyClock/hermes/internal/definitions"
 )
 
 // ParserOptions configures the parser behavior.
 type ParserOptions struct {
+	Definitions          *definitions.Snapshot
 	Fallback             bool              // Use generic extractor as fallback
 	ContentType          string            // Output format: "html", "markdown", "text"
 	Headers              map[string]string // Custom HTTP headers

@@ -1,20 +1,3 @@
-// ABOUTME: Port of extractors/generic/author/extractor.js to Go
-// This file provides 100% JavaScript-compatible author extraction with the
-// same three-tier strategy: meta tags, CSS selectors, and byline regex patterns.
-//
-// JavaScript Compatibility: Maintains exact extraction order and logic:
-// 1. extractFromMeta() with AUTHOR_META_TAGS priority
-// 2. extractFromSelectors() with AUTHOR_SELECTORS priority
-// 3. BYLINE_SELECTORS_RE with /^[\n\s]*By/i pattern matching
-// 4. cleanAuthor() with CLEAN_AUTHOR_RE for 'By' prefix removal
-//
-// Implementation: Uses existing DOM utilities (extractFromMeta, extractFromSelectors)
-// and text utilities (normalizeSpaces) to maintain consistency with other extractors.
-// All constants and patterns match JavaScript exactly for compatibility.
-//
-// Performance: Optimized Go implementation with efficient regex compilation
-// and string manipulation while preserving JavaScript behavior.
-
 package generic
 
 import (
@@ -22,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/andybalholm/cascadia"
 
 	"github.com/BumpyClock/hermes/internal/utils/dom"
 	"github.com/BumpyClock/hermes/internal/utils/text"
@@ -32,7 +16,7 @@ import (
 // AUTHOR_META_TAGS - ordered list of meta tag names that denote likely article authors
 // From most distinct to least distinct. Note: "author" is too often the developer
 // of the page, so it is not included here.
-var AUTHOR_META_TAGS = []string{
+var AUTHOR_META_TAGS = dom.MustCompileMetaNames(
 	"byl",
 	"clmst",
 	"dc.author",
@@ -40,50 +24,62 @@ var AUTHOR_META_TAGS = []string{
 	"dc.creator",
 	"rbauthors",
 	"authors",
-}
+)
 
 // AUTHOR_MAX_LENGTH - maximum length for valid author names.
 const AUTHOR_MAX_LENGTH = 300
 
 // AUTHOR_SELECTORS - ordered list of CSS selectors to find likely article authors
 // From most explicit to least explicit. Uses class substring matching like JavaScript.
-var AUTHOR_SELECTORS = []string{
-	".entry .entry-author",
-	".author.vcard .fn",
-	".author .vcard .fn",
-	".byline.vcard .fn",
-	".byline .vcard .fn",
-	".byline .by .author",
-	".byline .by",
-	".byline .author",
-	".post-author.vcard",
-	".post-author .vcard",
-	"a[rel=author]",
-	"#by_author",
-	".by_author",
-	"#entryAuthor",
-	".entryAuthor",
-	".byline a[href*=author]",
-	"#author .authorname",
-	".author .authorname",
-	"#author",
-	".author",
-	".articleauthor",
-	".ArticleAuthor",
-	".byline",
+var AUTHOR_SELECTORS = []goquery.Matcher{
+	cascadia.MustCompile(".entry .entry-author"),
+	cascadia.MustCompile(".author.vcard .fn"),
+	cascadia.MustCompile(".author .vcard .fn"),
+	cascadia.MustCompile(".byline.vcard .fn"),
+	cascadia.MustCompile(".byline .vcard .fn"),
+	cascadia.MustCompile(".byline .by .author"),
+	cascadia.MustCompile(".byline .by"),
+	cascadia.MustCompile(".byline .author"),
+	cascadia.MustCompile(".post-author.vcard"),
+	cascadia.MustCompile(".post-author .vcard"),
+	cascadia.MustCompile("a[rel=author]"),
+	cascadia.MustCompile("#by_author"),
+	cascadia.MustCompile(".by_author"),
+	cascadia.MustCompile("#entryAuthor"),
+	cascadia.MustCompile(".entryAuthor"),
+	cascadia.MustCompile(".byline a[href*=author]"),
+	cascadia.MustCompile("#author .authorname"),
+	cascadia.MustCompile(".author .authorname"),
+	cascadia.MustCompile("#author"),
+	cascadia.MustCompile(".author"),
+	cascadia.MustCompile(".articleauthor"),
+	cascadia.MustCompile(".ArticleAuthor"),
+	cascadia.MustCompile(".byline"),
 }
 
-// BYLINE_SELECTORS_RE - selectors with regex patterns for byline content
+// BYLINE_SELECTORS_RE - compiled selectors with regex patterns for byline content
 // Matches /^[\n\s]*By/i pattern from JavaScript.
 var bylineRe = regexp.MustCompile(`(?i)^[\n\s]*By`)
-var BYLINE_SELECTORS_RE = [][2]interface{}{
-	{"#byline", bylineRe},
-	{".byline", bylineRe},
+var BYLINE_SELECTORS_RE = []struct {
+	Selector goquery.Matcher
+	Pattern  *regexp.Regexp
+}{
+	{cascadia.MustCompile("#byline"), bylineRe},
+	{cascadia.MustCompile(".byline"), bylineRe},
 }
 
 // CLEAN_AUTHOR_RE - regex for cleaning author prefixes
 // Matches /^\s*(posted |written )?by\s*:?\s*(.*)/i from JavaScript.
 var CLEAN_AUTHOR_RE = regexp.MustCompile(`(?i)^\s*(posted |written )?by\s*:?\s*(.*)`)
+
+var authorNavigationRE = regexp.MustCompile(`(?i)(^|[\s_-])(sidebar|navigation|nav|menu)($|[\s_-])`)
+
+var (
+	authorLinkMatcher       = cascadia.MustCompile("a[rel=author]")
+	authorContextMatcher    = cascadia.MustCompile("article, .byline, .author, .post-author, [itemprop=author]")
+	authorNavigationMatcher = cascadia.MustCompile("aside, nav, [role=navigation], [role=complementary]")
+	authorPageRootMatcher   = cascadia.MustCompile("body, html")
+)
 
 // GenericAuthorExtractor provides author extraction functionality.
 type GenericAuthorExtractor struct{}
@@ -104,7 +100,7 @@ func (e *GenericAuthorExtractor) Extract(doc *goquery.Selection, metaCache []str
 	}
 
 	// Second, look through our selectors looking for potential authors.
-	authorPtr := dom.ExtractFromSelectors(doc, AUTHOR_SELECTORS, 2, true)
+	authorPtr := dom.ExtractFromMatchers(doc, AUTHOR_SELECTORS, 2, true, isArticleAuthorCandidate)
 	if authorPtr != nil {
 		author = *authorPtr
 		if len(author) < AUTHOR_MAX_LENGTH {
@@ -114,14 +110,11 @@ func (e *GenericAuthorExtractor) Extract(doc *goquery.Selection, metaCache []str
 	}
 
 	// Last, use our looser regular-expression based selectors for potential authors.
-	for _, selectorRegex := range BYLINE_SELECTORS_RE {
-		selector := selectorRegex[0].(string)
-		regex := selectorRegex[1].(*regexp.Regexp)
-
-		node := doc.Find(selector)
+	for _, byline := range BYLINE_SELECTORS_RE {
+		node := doc.FindMatcher(byline.Selector)
 		if node.Length() == 1 {
 			text := strings.TrimSpace(node.Text())
-			if regex.MatchString(text) {
+			if byline.Pattern.MatchString(text) {
 				cleaned := cleanAuthor(text)
 				return &cleaned
 			}
@@ -129,6 +122,20 @@ func (e *GenericAuthorExtractor) Extract(doc *goquery.Selection, metaCache []str
 	}
 
 	return nil
+}
+
+func isArticleAuthorCandidate(node *goquery.Selection) bool {
+	if !node.IsMatcher(authorLinkMatcher) || node.ClosestMatcher(authorContextMatcher).Length() != 0 {
+		return true
+	}
+	// Body and html classes describe page state, such as menu-open, not the link's container.
+	for parent := node.Parent(); parent.Length() != 0 && !parent.IsMatcher(authorPageRootMatcher); parent = parent.Parent() {
+		if parent.IsMatcher(authorNavigationMatcher) ||
+			authorNavigationRE.MatchString(parent.AttrOr("id", "")+" "+parent.AttrOr("class", "")) {
+			return false
+		}
+	}
+	return true
 }
 
 // cleanAuthor cleans author strings by removing prefixes like "By", "posted by", etc.
