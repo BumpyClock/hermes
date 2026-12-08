@@ -113,7 +113,11 @@ func BenchmarkURLResolveArticleBase(b *testing.B) {
 	resolve := urlResolve{input: attributeInput{name: "src"}, to: "data-src"}
 	nodes := make([]*html.Node, 1000)
 	for i := range nodes {
-		nodes[i] = &html.Node{Type: html.ElementNode, Data: "img", Attr: []html.Attribute{{Key: "src", Val: "../images/" + strconv.Itoa(i) + ".jpg"}}}
+		// data-src exists up front so every iteration overwrites it.
+		nodes[i] = &html.Node{Type: html.ElementNode, Data: "img", Attr: []html.Attribute{
+			{Key: "src", Val: "../images/" + strconv.Itoa(i) + ".jpg"},
+			{Key: "data-src"},
+		}}
 	}
 	for b.Loop() {
 		e := &execution{ctx: context.Background(), base: "https://example.com/news/2026/article.html", remaining: MaxTransformWork}
