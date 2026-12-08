@@ -259,6 +259,11 @@ func acquireAutomatic(ctx context.Context, root string, config Config) (*definit
 		if candidateErr != nil {
 			return nil, Metadata{}, automaticFailure(ctx, fmt.Errorf("release %q manifest: %w", candidate.TagName, candidateErr))
 		}
+		// An exact pin of this tag requires the same match, so pinned rollback can
+		// always load what automatic mode activated.
+		if manifest.Version != candidate.TagName {
+			return nil, Metadata{}, automaticFailure(ctx, fmt.Errorf("release manifest version %q does not match release tag %q", manifest.Version, candidate.TagName))
+		}
 		if candidateErr = manifest.CheckSupport(config.Support.Schema, config.Support.Operations, config.Support.Algorithms); candidateErr != nil {
 			continue
 		}
@@ -681,6 +686,10 @@ func activateSnapshot(root string, manifestBytes, archiveBytes []byte, manifest 
 	return recordIdentity(root, names, value)
 }
 
+// storeSnapshot leaves the target snapshot byte-identical to the validated
+// release. A damaged existing snapshot is moved into the staging directory and
+// replaced, so a crash leaves either no snapshot or an ignored dot-named
+// leftover, never a partly written snapshot.
 func storeSnapshot(root string, names cacheNames, manifestBytes, archiveBytes []byte, manifest *definitionbundle.Manifest) error {
 	if err := names.rejectAlias(manifest.Version); err != nil {
 		return err
@@ -690,29 +699,51 @@ func storeSnapshot(root string, names cacheNames, manifestBytes, archiveBytes []
 		return err
 	}
 	target := snapshotDirectory(root, manifest.Version, manifest.Archive.SHA256)
-	if _, err := os.Lstat(target); err == nil {
-		return validateStoredSnapshot(target, manifest.Archive.SHA256)
-	} else if !errors.Is(err, os.ErrNotExist) {
+	_, err := os.Lstat(target)
+	exists := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
+	}
+	if exists && storedSnapshotMatches(target, manifestBytes, archiveBytes) {
+		return nil
 	}
 	stage, err := os.MkdirTemp(parent, ".staging-")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
-	if err = writeFile(filepath.Join(stage, "manifest.json"), manifestBytes); err == nil {
-		err = writeFile(filepath.Join(stage, "bundle.tar"), archiveBytes)
+	staged := filepath.Join(stage, "snapshot")
+	if err = os.Mkdir(staged, 0o700); err != nil {
+		return err
+	}
+	if err = writeFile(filepath.Join(staged, "manifest.json"), manifestBytes); err == nil {
+		err = writeFile(filepath.Join(staged, "bundle.tar"), archiveBytes)
 	}
 	if err != nil {
 		return err
 	}
-	if err = os.Rename(stage, target); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return validateStoredSnapshot(target, manifest.Archive.SHA256)
+	if exists {
+		// Rename moves a symlink itself, so a replaced entry is never followed.
+		if err = os.Rename(target, filepath.Join(stage, "damaged")); err != nil {
+			return err
 		}
-		return err
 	}
-	return nil
+	return os.Rename(staged, target)
+}
+
+// storedSnapshotMatches reports whether a stored snapshot holds exactly the
+// validated release bytes. Any read failure means the snapshot is not intact.
+func storedSnapshotMatches(directory string, manifestBytes, archiveBytes []byte) bool {
+	info, err := os.Lstat(directory)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	stored, err := definitionbundle.ReadFile(filepath.Join(directory, "manifest.json"), definitionbundle.MaxManifestSize)
+	if err != nil || !bytes.Equal(stored, manifestBytes) {
+		return false
+	}
+	stored, err = definitionbundle.ReadFile(filepath.Join(directory, "bundle.tar"), definitionbundle.MaxArchiveSize)
+	return err == nil && bytes.Equal(stored, archiveBytes)
 }
 
 func writeFile(name string, contents []byte) error {
@@ -726,25 +757,6 @@ func writeFile(name string, contents []byte) error {
 		err = io.ErrShortWrite
 	}
 	return errors.Join(err, file.Close())
-}
-
-func validateStoredSnapshot(directory, digest string) error {
-	info, err := os.Lstat(directory)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("cached snapshot is not a real directory")
-	}
-	manifestBytes, err := definitionbundle.ReadFile(filepath.Join(directory, "manifest.json"), definitionbundle.MaxManifestSize)
-	if err != nil {
-		return err
-	}
-	manifest, err := definitionbundle.ParseManifest(manifestBytes)
-	if err != nil || manifest.Archive.SHA256 != digest {
-		return fmt.Errorf("invalid existing cached snapshot")
-	}
-	return nil
 }
 
 // loadCachedVersion validates the cached snapshot for one version with a fresh

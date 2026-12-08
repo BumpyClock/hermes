@@ -102,8 +102,8 @@ func TestLoadManagedDefinitionsAutomaticFallbackSkipsCorruptNewestCache(t *testi
 	newManifest := automaticManifest(t, baseManifest, "definition-new")
 	cache := managedTestCache(t)
 	for _, release := range []automaticRelease{
-		{tag: "release-old", publishedAt: "2026-01-01T00:00:00Z", manifest: oldManifest, archive: archive},
-		{tag: "release-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive},
+		{tag: "definition-old", publishedAt: "2026-01-01T00:00:00Z", manifest: oldManifest, archive: archive},
+		{tag: "definition-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive},
 	} {
 		if _, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
 			Automatic: true, CacheDirectory: cache, Transport: managedAutomaticTransport(t, []automaticRelease{release}),
@@ -143,12 +143,12 @@ func TestLoadManagedDefinitionsAutomaticSelectsChronologicalCompatibleRelease(t 
 	baseManifest, archive := managedBundle(t)
 	oldManifest := automaticManifest(t, baseManifest, "definition-old")
 	newManifest := automaticManifest(t, baseManifest, "definition-new")
-	incompatible := bytes.Replace(newManifest, []byte(`"metadata.text"`), []byte(`"unknown.aaaaa"`), 1)
+	incompatible := bytes.Replace(automaticManifest(t, baseManifest, "incompatible"), []byte(`"metadata.text"`), []byte(`"unknown.aaaaa"`), 1)
 	releases := []automaticRelease{
 		{tag: "future-prerelease", publishedAt: "2026-01-04T00:00:00Z", prerelease: true, manifest: newManifest, archive: archive},
 		{tag: "incompatible", publishedAt: "2026-01-03T00:00:00Z", manifest: incompatible, archive: archive},
-		{tag: "release-old", publishedAt: "2026-01-01T00:00:00Z", manifest: oldManifest, archive: archive},
-		{tag: "release-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive},
+		{tag: "definition-old", publishedAt: "2026-01-01T00:00:00Z", manifest: oldManifest, archive: archive},
+		{tag: "definition-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive},
 	}
 	cache := managedTestCache(t)
 	transport := managedAutomaticTransport(t, releases)
@@ -191,8 +191,8 @@ func TestLoadManagedDefinitionsAutomaticSelectsChronologicalCompatibleRelease(t 
 	invalidCandidate, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
 		Automatic: true, CacheDirectory: cache,
 		Transport: managedAutomaticTransport(t, []automaticRelease{
-			{tag: "release-broken", publishedAt: "2026-01-05T00:00:00Z", manifest: brokenManifest, archive: brokenArchive},
-			{tag: "release-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive},
+			{tag: "definition-broken", publishedAt: "2026-01-05T00:00:00Z", manifest: brokenManifest, archive: brokenArchive},
+			{tag: "definition-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive},
 		}),
 	})
 	if err != nil {
@@ -222,7 +222,7 @@ func TestLoadManagedDefinitionsAutomaticPaginationAndPinnedRollback(t *testing.T
 		})
 	}
 	releases = append(releases, automaticRelease{
-		tag: "release-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive,
+		tag: "definition-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive,
 	})
 	if _, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
 		Automatic: true, CacheDirectory: cache, Transport: managedAutomaticTransport(t, releases),
@@ -246,39 +246,35 @@ func TestLoadManagedDefinitionsAutomaticPaginationAndPinnedRollback(t *testing.T
 
 func TestLoadManagedDefinitionsAutomaticCacheUsesReleaseTagTieBreak(t *testing.T) {
 	baseManifest, archive := managedBundle(t)
-	manifestForATag := automaticManifest(t, baseManifest, "definition-z")
-	manifestForZTag := automaticManifest(t, baseManifest, "definition-a")
+	manifestA := automaticManifest(t, baseManifest, "definition-a")
+	manifestZ := automaticManifest(t, baseManifest, "definition-z")
 	const publishedAt = "2026-01-02T00:00:00Z"
 	cache := managedTestCache(t)
 
-	if _, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
-		Automatic: true, CacheDirectory: cache,
-		Transport: managedAutomaticTransport(t, []automaticRelease{
-			{tag: "a-release", publishedAt: publishedAt, manifest: manifestForATag, archive: archive},
-		}),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
-		Automatic: true, CacheDirectory: cache,
-		Transport: managedAutomaticTransport(t, []automaticRelease{
-			{tag: "z-release", publishedAt: publishedAt, manifest: manifestForZTag, archive: archive},
-		}),
-	}); err != nil {
-		t.Fatal(err)
+	// Activate the tag that loses the tie last, so recency of activation cannot
+	// explain the selected release.
+	for _, release := range []automaticRelease{
+		{tag: "definition-z", publishedAt: publishedAt, manifest: manifestZ, archive: archive},
+		{tag: "definition-a", publishedAt: publishedAt, manifest: manifestA, archive: archive},
+	} {
+		if _, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
+			Automatic: true, CacheDirectory: cache, Transport: managedAutomaticTransport(t, []automaticRelease{release}),
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	ordered, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
 		Automatic: true, CacheDirectory: cache,
 		Transport: managedAutomaticTransport(t, []automaticRelease{
-			{tag: "a-release", publishedAt: publishedAt, manifest: manifestForATag, archive: archive},
-			{tag: "z-release", publishedAt: publishedAt, manifest: manifestForZTag, archive: archive},
+			{tag: "definition-a", publishedAt: publishedAt, manifest: manifestA, archive: archive},
+			{tag: "definition-z", publishedAt: publishedAt, manifest: manifestZ, archive: archive},
 		}),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ordered.Version != "definition-a" || ordered.UpdateStatus != "cache-current" {
+	if ordered.Version != "definition-z" || ordered.UpdateStatus != "cache-current" {
 		t.Fatalf("live equal-time tag ordering = %+v", ordered)
 	}
 
@@ -291,7 +287,7 @@ func TestLoadManagedDefinitionsAutomaticCacheUsesReleaseTagTieBreak(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fallback.Version != "definition-a" || fallback.UpdateStatus != "cache-after-failure" || fallback.Warning == nil {
+	if fallback.Version != "definition-z" || fallback.UpdateStatus != "cache-after-failure" || fallback.Warning == nil {
 		t.Fatalf("cached equal-time tag ordering = %+v", fallback)
 	}
 }
@@ -301,7 +297,7 @@ func TestLoadManagedDefinitionsCoordinatesAutomaticAndPinnedStartup(t *testing.T
 	oldManifest := automaticManifest(t, baseManifest, "definition-old")
 	newManifest := automaticManifest(t, baseManifest, "definition-new")
 	automatic := managedAutomaticTransport(t, []automaticRelease{
-		{tag: "release-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive},
+		{tag: "definition-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive},
 	})
 	pinned := managedReleaseTransport(t, "definition-old", oldManifest, archive)
 	transport := managedTransport(func(request *http.Request) (*http.Response, error) {
@@ -335,6 +331,48 @@ func TestLoadManagedDefinitionsCoordinatesAutomaticAndPinnedStartup(t *testing.T
 	}
 	if !versions["definition-new"] || !versions["definition-old"] {
 		t.Fatalf("coordinated startup versions = %v", versions)
+	}
+}
+
+// Automatic mode must not activate a release that an exact pin of its tag
+// could never load, or pinned rollback to that tag would fail.
+func TestLoadManagedDefinitionsAutomaticRejectsManifestVersionTagMismatch(t *testing.T) {
+	baseManifest, archive := managedBundle(t)
+	oldManifest := automaticManifest(t, baseManifest, "definition-old")
+	mislabeled := automaticManifest(t, baseManifest, "definition-new")
+	cache := managedTestCache(t)
+	mismatch := managedAutomaticTransport(t, []automaticRelease{
+		{tag: "release-new", publishedAt: "2026-01-02T00:00:00Z", manifest: mislabeled, archive: archive},
+	})
+
+	_, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
+		Automatic: true, CacheDirectory: cache, Transport: mismatch,
+	})
+	want := `release manifest version "definition-new" does not match release tag "release-new"`
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("mismatched automatic release error = %v, want %q", err, want)
+	}
+	if entries, readErr := os.ReadDir(filepath.Join(cache, "identities")); readErr != nil || len(entries) != 0 {
+		t.Fatalf("mismatched release recorded identities %v, err %v", entries, readErr)
+	}
+
+	if _, err = LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
+		Automatic: true, CacheDirectory: cache,
+		Transport: managedAutomaticTransport(t, []automaticRelease{
+			{tag: "definition-old", publishedAt: "2026-01-01T00:00:00Z", manifest: oldManifest, archive: archive},
+		}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fallback, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
+		Automatic: true, CacheDirectory: cache, Transport: mismatch,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fallback.Version != "definition-old" || fallback.UpdateStatus != "cache-after-failure" ||
+		fallback.Warning == nil || !strings.Contains(fallback.Warning.Error(), want) {
+		t.Fatalf("mismatched automatic release fallback = %+v", fallback)
 	}
 }
 
@@ -596,6 +634,111 @@ func TestLoadManagedDefinitionsRejectsIncompatibleAndCorruptCache(t *testing.T) 
 	})
 	if err == nil || !strings.Contains(err.Error(), "no usable cached snapshot") {
 		t.Fatalf("expected corrupted cache fatal error, got %v", err)
+	}
+}
+
+// A damaged stored snapshot must not survive a successful download, or the next
+// startup without the publisher has no intact cache to fall back to.
+func TestLoadManagedDefinitionsRepairsDamagedCachedSnapshot(t *testing.T) {
+	manifest, archive := managedBundle(t)
+	digest := digestFromManifest(t, manifest)
+	modes := map[string]func(cache string, transport http.RoundTripper) ManagedDefinitionsOptions{
+		"pinned": func(cache string, transport http.RoundTripper) ManagedDefinitionsOptions {
+			return ManagedDefinitionsOptions{Version: "synthetic-1", CacheDirectory: cache, Transport: transport}
+		},
+		"automatic": func(cache string, transport http.RoundTripper) ManagedDefinitionsOptions {
+			return ManagedDefinitionsOptions{Automatic: true, CacheDirectory: cache, Transport: transport}
+		},
+	}
+	online := map[string]http.RoundTripper{
+		"pinned": managedReleaseTransport(t, "synthetic-1", manifest, archive),
+		"automatic": managedAutomaticTransport(t, []automaticRelease{
+			{tag: "synthetic-1", publishedAt: "2026-01-01T00:00:00Z", manifest: manifest, archive: archive},
+		}),
+	}
+	offline := managedTransport(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("publisher unreachable")
+	})
+	damages := map[string]func(t *testing.T, directory string){
+		"truncated archive": func(t *testing.T, directory string) {
+			if err := os.Truncate(filepath.Join(directory, "bundle.tar"), 1000); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"missing archive": func(t *testing.T, directory string) {
+			if err := os.Remove(filepath.Join(directory, "bundle.tar")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"truncated manifest": func(t *testing.T, directory string) {
+			if err := os.Truncate(filepath.Join(directory, "manifest.json"), 100); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"manifest for another digest": func(t *testing.T, directory string) {
+			other := bytes.ReplaceAll(manifest, []byte(digest), []byte(strings.Repeat("a", 64)))
+			if err := os.WriteFile(filepath.Join(directory, "manifest.json"), other, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"symlink outside the cache": func(t *testing.T, directory string) {
+			outside := t.TempDir()
+			sentinel := filepath.Join(outside, "bundle.tar")
+			if err := os.WriteFile(sentinel, []byte("outside"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(directory); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, directory); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			t.Cleanup(func() {
+				entries, err := os.ReadDir(outside)
+				got, readErr := os.ReadFile(sentinel)
+				if err != nil || len(entries) != 1 || readErr != nil || string(got) != "outside" {
+					t.Errorf("repair wrote outside the cache: entries %v, sentinel %q", entries, got)
+				}
+			})
+		},
+	}
+	for mode, options := range modes {
+		for name, damage := range damages {
+			t.Run(mode+"/"+name, func(t *testing.T) {
+				cache := managedTestCache(t)
+				if _, err := LoadManagedDefinitions(context.Background(), options(cache, online[mode])); err != nil {
+					t.Fatal(err)
+				}
+				directory := filepath.Join(cache, "snapshots", "synthetic-1", digest)
+				damage(t, directory)
+
+				repaired, err := LoadManagedDefinitions(context.Background(), options(cache, online[mode]))
+				if err != nil {
+					t.Fatalf("online load over damaged cache: %v", err)
+				}
+				if repaired.Snapshot == nil || repaired.Digest != digest || repaired.CacheStatus != "activated" || repaired.Warning != nil {
+					t.Fatalf("online load over damaged cache = %+v", repaired)
+				}
+				for file, want := range map[string][]byte{"bundle.tar": archive, "manifest.json": manifest} {
+					got, err := os.ReadFile(filepath.Join(directory, file))
+					if err != nil || !bytes.Equal(got, want) {
+						t.Fatalf("stored %s after repair: %d bytes, err %v; want the %d validated bytes", file, len(got), err, len(want))
+					}
+				}
+				entries, err := os.ReadDir(filepath.Join(cache, "snapshots", "synthetic-1"))
+				if err != nil || len(entries) != 1 || entries[0].Name() != digest {
+					t.Fatalf("snapshot entries after repair = %v, err %v; want only %s", entries, err, digest)
+				}
+
+				fallback, err := LoadManagedDefinitions(context.Background(), options(cache, offline))
+				if err != nil {
+					t.Fatalf("offline load after repair: %v", err)
+				}
+				if fallback.Snapshot == nil || fallback.Digest != digest || fallback.UpdateStatus != "cache-after-failure" || fallback.Warning == nil {
+					t.Fatalf("offline load after repair = %+v", fallback)
+				}
+			})
+		}
 	}
 }
 
