@@ -76,7 +76,7 @@ func TestTransformValidation(t *testing.T) {
 		`{target: root, element.remove: {}, when: []}`,
 		`{target: root, element.remove: {}, when: [{exists: {attribute: src, present: 'true'}}]}`,
 		`{target: root, element.remove: {}, when: [{expression: '1 + 1'}]}`,
-		`{target: root, element.remove: {}, when: [{exists: {attribute: src}, text: {equals: x}}]}`,
+		`{target: root, element.remove: {}, when: [{exists: {attribute: src}, text: {comparison: equals, value: x}}]}`,
 		`{target: root, element.remove: {}, when: [{text: {comparison: regex, value: x}}]}`,
 		`{target: root, element.remove: {}, when: [{text: {comparison: equals, value: x, required: true}}]}`,
 		`{target: root, element.remove: {}, when: [{number: {attribute: width, comparison: gt, value: '5'}}]}`,
