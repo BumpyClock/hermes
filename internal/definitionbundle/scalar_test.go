@@ -77,10 +77,10 @@ content:
 		t.Run(capability, func(t *testing.T) {
 			original := m.Engine.Operations
 			m.Engine.Operations = slices.DeleteFunc(slices.Clone(original), func(name string) bool { return name == capability })
+			defer func() { m.Engine.Operations = original }()
 			if err := m.AuditRequirements(suite, snapshot); err == nil || !strings.Contains(err.Error(), capability) {
 				t.Fatalf("missing scalar declaration not identified: %v", err)
 			}
-			m.Engine.Operations = original
 		})
 	}
 }
