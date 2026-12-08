@@ -10,6 +10,7 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/andybalholm/cascadia"
+	"golang.org/x/net/html"
 
 	"github.com/BumpyClock/hermes/internal/utils/dom"
 )
@@ -86,7 +87,7 @@ func ExtractCleanNode(article *goquery.Selection, doc *goquery.Document, opts Co
 	if opts.DefaultCleaner != nil {
 		defaultCleaner = *opts.DefaultCleaner
 	}
-	preserve := opts.PreserveMatchers
+	preserve := resolvePreservation(article, opts.PreserveMatchers)
 
 	// Apply cleaning functions in the exact same order as JavaScript:
 	// Unlike the document-level cleaning in the generic extractor,
@@ -116,6 +117,7 @@ func ExtractCleanNode(article *goquery.Selection, doc *goquery.Document, opts Co
 	// 5. Drop certain tags like <title>, etc
 	// This is -mostly- for cleanliness, not security.
 	stripJunkTagsInSelection(article)
+	preserve.holdContainers(article)
 
 	// 6. H1 tags are typically the article title, which should be extracted
 	// by the title extractor instead. If there's less than 3 of them (<3),
@@ -157,9 +159,9 @@ func rewriteTopLevelSelection(selection *goquery.Selection) *goquery.Selection {
 	return selection
 }
 
-func cleanImagesInSelection(selection *goquery.Selection, preserve []goquery.Matcher) {
+func cleanImagesInSelection(selection *goquery.Selection, preserve preservation) {
 	selection.FindMatcher(contentImages).Each(func(i int, img *goquery.Selection) {
-		if preserved(img, preserve) {
+		if preserve.keeps(img.Get(0)) {
 			return
 		}
 		// Remove spacer images (small or named spacer/blank)
@@ -277,28 +279,30 @@ func stripJunkTagsInSelection(selection *goquery.Selection) {
 	selection.FindMatcher(contentJunk).NotMatcher(contentKeep).Remove()
 }
 
-func cleanHOnesInSelection(selection *goquery.Selection, preserve []goquery.Matcher) {
+func cleanHOnesInSelection(selection *goquery.Selection, preserve preservation) {
 	h1s := selection.FindMatcher(contentHOnes)
 
 	if h1s.Length() < 3 {
 		h1s.Each(func(_ int, h1 *goquery.Selection) {
-			if !preserved(h1, preserve) {
+			if !preserve.keeps(h1.Get(0)) {
 				h1.Remove()
 			}
 		})
 	} else {
 		// Convert H1s to H2s if there are 3 or more
-		h1s.Each(func(i int, h1 *goquery.Selection) {
-			h1.Get(0).Data = "h2"
-		})
+		for _, h1 := range h1s.Nodes {
+			if !preserve.keepsTag(h1) {
+				h1.Data = "h2"
+			}
+		}
 	}
 }
 
-func cleanHeadersInSelection(selection *goquery.Selection, title string, preserve []goquery.Matcher) {
+func cleanHeadersInSelection(selection *goquery.Selection, title string, preserve preservation) {
 	headers := selection.FindMatcher(contentHeaders)
 
 	headers.Each(func(i int, header *goquery.Selection) {
-		if preserved(header, preserve) {
+		if preserve.keeps(header.Get(0)) {
 			return
 		}
 		headerText := strings.TrimSpace(header.Text())
@@ -326,14 +330,14 @@ func cleanHeadersInSelection(selection *goquery.Selection, title string, preserv
 	})
 }
 
-func cleanTagsInSelection(selection *goquery.Selection, cleanConditionally bool, preserve []goquery.Matcher) {
+func cleanTagsInSelection(selection *goquery.Selection, cleanConditionally bool, preserve preservation) {
 	if !cleanConditionally {
 		return // Skip conditional cleaning
 	}
 
 	for _, matcher := range contentConditional {
 		selection.FindMatcher(matcher).Each(func(i int, elem *goquery.Selection) {
-			if preserved(elem, preserve) {
+			if preserve.keeps(elem.Get(0)) {
 				return
 			}
 			// Skip if marked to keep
@@ -375,10 +379,10 @@ func cleanTagsInSelection(selection *goquery.Selection, cleanConditionally bool,
 	}
 }
 
-func removeEmptyInSelection(selection *goquery.Selection, preserve []goquery.Matcher) {
+func removeEmptyInSelection(selection *goquery.Selection, preserve preservation) {
 	// Remove empty paragraphs and other elements
 	selection.FindMatcher(contentEmpty).Each(func(i int, elem *goquery.Selection) {
-		if preserved(elem, preserve) {
+		if preserve.keeps(elem.Get(0)) {
 			return
 		}
 		text := strings.TrimSpace(elem.Text())
@@ -394,13 +398,72 @@ func removeEmptyInSelection(selection *goquery.Selection, preserve []goquery.Mat
 	})
 }
 
-func preserved(selection *goquery.Selection, matchers []goquery.Matcher) bool {
+// preservation records the nodes a rule's preserve selectors protect from the
+// default cleaner's heuristics.
+type preservation struct {
+	matched map[*html.Node]struct{} // matched before any pass renamed or removed a node
+	holders map[*html.Node]struct{} // article nodes that contain an attached matched node
+}
+
+// resolvePreservation matches the selectors once, so a later rename cannot
+// unmatch a preserved element. Like the content root, an ancestor outside the
+// article can match and then protects the whole article.
+func resolvePreservation(article *goquery.Selection, matchers []goquery.Matcher) preservation {
+	if len(matchers) == 0 {
+		return preservation{}
+	}
+	p := preservation{matched: map[*html.Node]struct{}{}, holders: map[*html.Node]struct{}{}}
 	for _, matcher := range matchers {
-		if selection.ClosestMatcher(matcher).Length() != 0 {
+		for _, nodes := range [][]*html.Node{article.ParentsMatcher(matcher).Nodes, article.FilterMatcher(matcher).Nodes, article.FindMatcher(matcher).Nodes} {
+			for _, node := range nodes {
+				p.matched[node] = struct{}{}
+			}
+		}
+	}
+	return p
+}
+
+// holdContainers protects the article nodes that contain a matched node. It
+// runs after junk stripping, so a stripped match protects no container.
+func (p preservation) holdContainers(article *goquery.Selection) {
+	if len(p.matched) == 0 {
+		return
+	}
+	roots := make(map[*html.Node]struct{}, len(article.Nodes))
+	for _, root := range article.Nodes {
+		roots[root] = struct{}{}
+	}
+	for node := range p.matched {
+		var path []*html.Node
+		for ancestor := node.Parent; ancestor != nil; ancestor = ancestor.Parent {
+			path = append(path, ancestor)
+			if _, ok := roots[ancestor]; ok {
+				for _, holder := range path {
+					p.holders[holder] = struct{}{}
+				}
+				break
+			}
+		}
+	}
+}
+
+// keepsTag reports whether node or one of its ancestors matched a preserve selector.
+func (p preservation) keepsTag(node *html.Node) bool {
+	if len(p.matched) == 0 {
+		return false
+	}
+	for ; node != nil; node = node.Parent {
+		if _, ok := p.matched[node]; ok {
 			return true
 		}
 	}
 	return false
+}
+
+// keeps reports whether removing node would drop a preserved element.
+func (p preservation) keeps(node *html.Node) bool {
+	_, holds := p.holders[node]
+	return holds || p.keepsTag(node)
 }
 
 func cleanAttributesInSelection(selection *goquery.Selection) {
