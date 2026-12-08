@@ -224,10 +224,14 @@ func TestLoadManagedDefinitionsAutomaticPaginationAndPinnedRollback(t *testing.T
 	releases = append(releases, automaticRelease{
 		tag: "definition-new", publishedAt: "2026-01-02T00:00:00Z", manifest: newManifest, archive: archive,
 	})
-	if _, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
+	paginated, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
 		Automatic: true, CacheDirectory: cache, Transport: managedAutomaticTransport(t, releases),
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if paginated.Version != "definition-new" || paginated.UpdateStatus != "update-new" || paginated.Warning != nil {
+		t.Fatalf("automatic pagination outcome = %+v", paginated)
 	}
 
 	rolledBack, err := LoadManagedDefinitions(context.Background(), ManagedDefinitionsOptions{
