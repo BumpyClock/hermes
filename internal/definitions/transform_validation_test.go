@@ -37,6 +37,7 @@ func TestTransformValidation(t *testing.T) {
 		`{target: root, element.create: {target: {selector: figure}, position: append, node: {tag: img, text: x}}}`,
 		`{target: root, element.create: {target: {selector: figure}, position: append, node: {tag: br, text: x}}}`,
 		`{target: root, element.create: {target: {selector: figure}, position: append, node: {tag: p, attributes: {onclick: 1}}}}`,
+		`{target: root, element.create: {target: {selector: figure}, position: append, node: {tag: p, attributes: {title: a, TITLE: b}}}}`,
 		`{target: root, noscript.recover: {source: {selector: noscript}, position: replace}}`,
 		`{target: root, noscript.recover: {source: {selector: noscript}, target: {selector: .slot}, position: move}}`,
 		`{target: root, noscript.recover: {source: {self: true}, target: {selector: .slot}, position: replace}}`,
