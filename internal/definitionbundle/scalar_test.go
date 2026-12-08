@@ -77,10 +77,10 @@ content:
 		t.Run(capability, func(t *testing.T) {
 			original := m.Engine.Operations
 			m.Engine.Operations = slices.DeleteFunc(slices.Clone(original), func(name string) bool { return name == capability })
+			defer func() { m.Engine.Operations = original }()
 			if err := m.AuditRequirements(suite, snapshot); err == nil || !strings.Contains(err.Error(), capability) {
 				t.Fatalf("missing scalar declaration not identified: %v", err)
 			}
-			m.Engine.Operations = original
 		})
 	}
 }
@@ -109,7 +109,7 @@ func TestContainsAssertionsRespectOutputFormat(t *testing.T) {
 	c := bundle.Case{
 		Expect:      map[string]string{"title": "Expected"},
 		ExactlyOnce: []string{"Report prose"}, Exclude: []string{"advertisement"},
-		Contains: map[string][]string{"html": {"https://example.com/image.jpg"}, "markdown": {"https://example.com/image.jpg"}},
+		Contains: map[string][]string{"html": {`<img src="https://example.com/image.jpg">`}, "markdown": {"![](https://example.com/image.jpg)"}},
 	}
 	fields := map[string]string{"title": "Expected", "content": "Report prose"}
 	if failures := c.Compare(fields, "text"); len(failures) != 0 {
@@ -120,9 +120,15 @@ func TestContainsAssertionsRespectOutputFormat(t *testing.T) {
 			t.Fatalf("missing URL substring not identified in %s: %v", format, failures)
 		}
 	}
-	fields["content"] += " https://example.com/image.jpg https://example.com/image.jpg"
-	if failures := c.Compare(fields, "html"); len(failures) != 0 {
-		t.Fatalf("contains means presence, not exactly-once: %v", failures)
+	for format, other := range map[string]string{"html": "markdown", "markdown": "html"} {
+		withOther := map[string]string{"title": "Expected", "content": "Report prose " + c.Contains[other][0]}
+		if failures := c.Compare(withOther, format); len(failures) != 1 || !strings.Contains(failures[0], "required substring") {
+			t.Fatalf("%s accepted the %s marker: %v", format, other, failures)
+		}
+		withOwn := map[string]string{"title": "Expected", "content": "Report prose " + c.Contains[format][0] + c.Contains[format][0]}
+		if failures := c.Compare(withOwn, format); len(failures) != 0 {
+			t.Fatalf("contains means presence, not exactly-once, in %s: %v", format, failures)
+		}
 	}
 }
 
