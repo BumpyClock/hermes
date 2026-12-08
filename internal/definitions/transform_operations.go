@@ -438,7 +438,7 @@ func (o noscriptRecover) apply(e *execution, n *html.Node) error {
 		}
 		return nil
 	}
-	var images []*html.Node
+	var images, noscripts []*html.Node
 	for _, source := range sources {
 		if source.DataAtom != atom.Noscript && source.Data != "noscript" {
 			continue
@@ -448,6 +448,7 @@ func (o noscriptRecover) apply(e *execution, n *html.Node) error {
 			return recoverErr
 		}
 		images = append(images, recovered...)
+		noscripts = append(noscripts, source)
 	}
 	if len(images) == 0 {
 		if o.required {
@@ -466,7 +467,7 @@ func (o noscriptRecover) apply(e *execution, n *html.Node) error {
 			return err
 		}
 	}
-	for _, source := range sources {
+	for _, source := range noscripts {
 		if source.Parent != nil {
 			source.Parent.RemoveChild(source)
 		}
