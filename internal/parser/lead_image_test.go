@@ -20,7 +20,7 @@ func TestGenericLeadImageScoresExtractedArticleImages(t *testing.T) {
 
 	for _, contentType := range []string{"html", "markdown", "text"} {
 		t.Run(contentType, func(t *testing.T) {
-			result, err := New().ParseHTMLWithContext(context.Background(), page, "https://example.com/story",
+			result, err := New().ParseHTMLWithContext(context.Background(), page, "https://93.184.216.34/story",
 				&ParserOptions{Fallback: true, ContentType: contentType})
 			if err != nil {
 				t.Fatal(err)
@@ -86,7 +86,7 @@ func TestGenericLeadImagePrecedenceMatchesMercury(t *testing.T) {
 		page := "<html><head><title>Lead image precedence</title>" + tt.head + "</head><body>" + tt.body + "</body></html>"
 		for _, contentType := range []string{"html", "markdown", "text"} {
 			t.Run(tt.name+"/"+contentType, func(t *testing.T) {
-				result, err := New().ParseHTMLWithContext(context.Background(), page, "https://example.com/story",
+				result, err := New().ParseHTMLWithContext(context.Background(), page, "https://93.184.216.34/story",
 					&ParserOptions{Fallback: true, ContentType: contentType})
 				if err != nil {
 					t.Fatal(err)
@@ -115,7 +115,7 @@ func TestGenericLeadImagePenalizesNarrowImageAfterHeightCleanup(t *testing.T) {
 
 	for _, contentType := range []string{"html", "markdown", "text"} {
 		t.Run(contentType, func(t *testing.T) {
-			result, err := New().ParseHTMLWithContext(context.Background(), page, "https://example.com/story",
+			result, err := New().ParseHTMLWithContext(context.Background(), page, "https://93.184.216.34/story",
 				&ParserOptions{Fallback: true, ContentType: contentType})
 			if err != nil {
 				t.Fatal(err)

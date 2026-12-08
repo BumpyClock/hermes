@@ -2,6 +2,7 @@ package parser
 
 import (
 	"context"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,11 +12,13 @@ import (
 
 func TestUnmatchedDefinitionsUseGenericExtraction(t *testing.T) {
 	source := `<article><h1>BBC generic fallback</h1><p>A meaningful report provides enough factual text for generic extraction without any compiled site definition.</p></article>`
-	opts := &ParserOptions{Fallback: true, ContentType: "html"}
-	r, err := New().ParseHTMLWithContext(context.Background(), source, "https://www.bbc.com/news/article", opts)
+	// The hostname is the point of this test, so skip the DNS-based URL validation.
+	const targetURL = "https://www.bbc.com/news/article"
+	parsedURL, err := url.Parse(targetURL)
 	if err != nil {
 		t.Fatal(err)
 	}
+	r := parseCanonicalFixture(t, nil, source, targetURL, parsedURL, "html")
 	if r.ExtractorUsed != "" || !strings.Contains(r.Content, "meaningful report") {
 		t.Fatalf("definition snapshot did not fall back to generic extraction: %+v", r)
 	}
