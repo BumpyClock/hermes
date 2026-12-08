@@ -958,13 +958,38 @@ func recordIdentity(root string, names cacheNames, value identity) error {
 		}
 		return nil
 	}
-	return writeFile(path, data)
+	return replaceFile(path, data)
+}
+
+// replaceFile writes contents to a temporary file beside name and renames it
+// into place, so a crash never leaves a partial file at name. The temporary
+// name does not end in ".json", so cache listings ignore a crash's leftover.
+func replaceFile(name string, contents []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(name), ".identity-*.tmp")
+	if err != nil {
+		return err
+	}
+	written, err := file.Write(contents)
+	if err == nil && written != len(contents) {
+		err = io.ErrShortWrite
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	if err = errors.Join(err, file.Close()); err == nil {
+		err = os.Rename(file.Name(), name)
+	}
+	if err != nil {
+		_ = os.Remove(file.Name())
+	}
+	return err
 }
 
 // cacheNames is one listing of the version names under snapshots/ and
 // identities/, in directory order. One operation may reuse a listing: the cache
 // lock excludes other Hermes writers, and this process creates only entries
-// named exactly after the checked version, which rejectAlias never reports.
+// named exactly after the checked version, which rejectAlias never reports,
+// plus temporary identity files that the listing skips.
 type cacheNames struct {
 	snapshots  []string
 	identities []string
