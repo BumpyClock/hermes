@@ -78,6 +78,7 @@ var (
 	authorLinkMatcher       = cascadia.MustCompile("a[rel=author]")
 	authorContextMatcher    = cascadia.MustCompile("article, .byline, .author, .post-author, [itemprop=author]")
 	authorNavigationMatcher = cascadia.MustCompile("aside, nav, [role=navigation], [role=complementary]")
+	authorPageRootMatcher   = cascadia.MustCompile("body, html")
 )
 
 // GenericAuthorExtractor provides author extraction functionality.
@@ -127,7 +128,8 @@ func isArticleAuthorCandidate(node *goquery.Selection) bool {
 	if !node.IsMatcher(authorLinkMatcher) || node.ClosestMatcher(authorContextMatcher).Length() != 0 {
 		return true
 	}
-	for parent := node.Parent(); parent.Length() != 0; parent = parent.Parent() {
+	// Body and html classes describe page state, such as menu-open, not the link's container.
+	for parent := node.Parent(); parent.Length() != 0 && !parent.IsMatcher(authorPageRootMatcher); parent = parent.Parent() {
 		if parent.IsMatcher(authorNavigationMatcher) ||
 			authorNavigationRE.MatchString(parent.AttrOr("id", "")+" "+parent.AttrOr("class", "")) {
 			return false

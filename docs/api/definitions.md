@@ -67,9 +67,10 @@ accepted. Unsupported operations and legacy options (including map-based transfo
 rather than partially executed. Bounded JSON sources and explicitly named
 algorithms are documented in [ordered transforms](definition-transforms.md).
 
-Metadata alternatives are explicitly either `{text: CSS}` or
-`{attribute: {selector: CSS, name: ATTRIBUTE}}`. They read the first matching
-element. Title, author and image alternatives stop at the first nonempty raw
+Metadata alternatives are explicitly one of `{text: CSS}`,
+`{attribute: {selector: CSS, name: ATTRIBUTE}}`, or a bounded
+[`text_capture`](definition-transforms.md#metadata-text-capture) mapping. They
+read the first matching element. Title, author and image alternatives stop at the first nonempty raw
 value; date alternatives stop at the first successfully parsed date. Captured
 dates accept ISO forms and unambiguous English month-first or day-first forms,
 such as `September 17, 2026` and `17 September 2026`. Existing

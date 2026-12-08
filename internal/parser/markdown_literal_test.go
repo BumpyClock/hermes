@@ -204,6 +204,8 @@ func TestInlineWrapperWhitespaceSerialization(t *testing.T) {
 		{"leading ASCII", `<p>prefix<em> Read</em> suffix</p>`, `prefix _Read_ suffix`, "prefix Read suffix"},
 		{"non-breaking spaces", "<p>prefix<em>\u00a0Read\u00a0</em>suffix</p>", "prefix&#160;_Read_&#160;suffix", "prefix\u00a0Read\u00a0suffix"},
 		{"narrow and ideographic spaces", "<p>prefix<em>\u202fRead\u3000</em>suffix</p>", "prefix&#8239;_Read_&#12288;suffix", "prefix\u202fRead\u3000suffix"},
+		{"leading space before a word", `<p>a<em> b</em>c</p>`, `a *b*c`, "a bc"},
+		{"trailing space after a word", `<p>a<em>b </em>c</p>`, `a*b* c`, "ab c"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := convertToMarkdown(tc.source); got != tc.wantMarkdown {

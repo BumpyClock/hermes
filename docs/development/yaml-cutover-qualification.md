@@ -4,8 +4,10 @@ This records local migration qualification, not authorization to publish an
 engine or definitions release. No compiled site definitions remain. Consumers
 must explicitly load YAML to retain site-specific extraction; unconfigured
 clients are generic-only. Configured and unconfigured clients share one output
-path: both sanitize content before Markdown/text conversion, trim sanitized HTML,
-and use the last-resort title/content fallback.
+path: both sanitize content before Markdown/text conversion and trim sanitized
+HTML. Generic extraction, including a configured client's unmatched host, uses
+the last-resort title/content fallback; a matched definition uses generic field
+fallback instead.
 
 ## Immutable inputs
 
@@ -158,7 +160,9 @@ After `3bf5ae1`, the private configured-only switch was removed. Before that,
 only clients built with `WithDefinitions(...)` sanitized content before
 Markdown/text conversion, trimmed sanitized HTML, and used the last-resort
 title/content fallback; unconfigured clients stayed on the v1.1.1 generic
-conversion path. Every client now uses the former configured path. Plain-text
+conversion path. Every client now uses the former configured path; there,
+the last-resort fallback applies only when generic extraction handles the page,
+not to a matched definition. Plain-text
 article conversion also decodes entities in input that has no tags.
 
 The runner compared v1.1.1 with an unreferenced snapshot commit of that working

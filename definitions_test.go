@@ -19,7 +19,7 @@ func TestDefinitionsRelativeAttributeRules(t *testing.T) {
 		t.Run(cleaner, func(t *testing.T) {
 			s, _ := localDefinitions(t, `schema: 1
 site: relative
-hosts: [example.com]
+hosts: [93.184.216.34]
 metadata:
   title:
     - text: "a[href='/headline']"
@@ -39,17 +39,17 @@ content:
 <p>The concluding paragraph includes <a href="next">surviving relative link</a> and <a href="javascript:alert(1)">unsafe link</a>.</p>
 <a href="/author">Ada Reporter</a><script>unsafe-script-marker</script></article></body></html>`
 			for _, format := range []string{"html", "markdown", "text"} {
-				r, err := New(WithDefinitions(s), WithContentType(format)).ParseHTML(context.Background(), source, "https://example.com/news/story")
+				r, err := New(WithDefinitions(s), WithContentType(format)).ParseHTML(context.Background(), source, "https://93.184.216.34/news/story")
 				if err != nil {
 					t.Fatal(err)
 				}
 				if r.Title != "Selected relative headline" || r.Author != "Ada Reporter" {
 					t.Errorf("%s metadata lost: title=%q author=%q", format, r.Title, r.Author)
 				}
-				if r.LeadImageURL != "https://example.com/assets/photo.jpg" {
+				if r.LeadImageURL != "https://93.184.216.34/assets/photo.jpg" {
 					t.Errorf("%s incorrect relative image metadata: %q", format, r.LeadImageURL)
 				}
-				if format != "text" && !strings.Contains(r.Content, "https://example.com/assets/photo.jpg") {
+				if format != "text" && !strings.Contains(r.Content, "https://93.184.216.34/assets/photo.jpg") {
 					t.Errorf("%s incorrect content image URL: %s", format, r.Content)
 				}
 				for _, unwanted := range []string{"Excluded advertisement", "javascript:", "unsafe-script-marker"} {
@@ -60,7 +60,7 @@ content:
 				if !strings.Contains(r.Content, "surviving relative link") {
 					t.Errorf("%s lost surviving content", format)
 				}
-				if format != "text" && !strings.Contains(r.Content, "https://example.com/assets/next") {
+				if format != "text" && !strings.Contains(r.Content, "https://93.184.216.34/assets/next") {
 					t.Errorf("%s unresolved base link: %s", format, r.Content)
 				}
 			}
@@ -71,7 +71,7 @@ content:
 func TestDefinitionsGenericFallbackSanitization(t *testing.T) {
 	s, _ := localDefinitions(t, `schema: 1
 site: missing
-hosts: [example.com]
+hosts: [93.184.216.34]
 content:
   groups: [[.missing]]
   default_cleaner: false
@@ -79,7 +79,7 @@ content:
 	source := `<article><p>A substantive report preserves factual context and a <a href="javascript:alert(1)">readable unsafe link label</a>.</p><p>The conclusion retains enough article text to exercise generic fallback meaningfully.</p><script>unsafe-script-marker</script></article>`
 	for _, configure := range [][]Option{nil, {WithDefinitions(nil)}, {WithDefinitions(s)}} {
 		for _, format := range []string{"html", "markdown", "text"} {
-			r, err := New(append(configure, WithContentType(format))...).ParseHTML(context.Background(), source, "https://example.com/story")
+			r, err := New(append(configure, WithContentType(format))...).ParseHTML(context.Background(), source, "https://93.184.216.34/story")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,12 +93,12 @@ content:
 func TestDefinitionsContentSourceOrder(t *testing.T) {
 	s, _ := localDefinitions(t, `schema: 1
 site: order
-hosts: [example.com]
+hosts: [93.184.216.34]
 content:
   groups: [[.missing], [.second, .first, .first]]
   default_cleaner: false
 `)
-	r, err := New(WithDefinitions(s)).ParseHTML(context.Background(), `<main><div class="first"><p>First selected article paragraph provides a substantive opening.</p></div><div class="second"><p>Second selected article paragraph provides a substantive ending.</p></div></main>`, "https://example.com/article")
+	r, err := New(WithDefinitions(s)).ParseHTML(context.Background(), `<main><div class="first"><p>First selected article paragraph provides a substantive opening.</p></div><div class="second"><p>Second selected article paragraph provides a substantive ending.</p></div></main>`, "https://93.184.216.34/article")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestDefinitionsBBCSnapshotSharing(t *testing.T) {
 }
 
 func TestDefinitionsCleanerAndSanitization(t *testing.T) {
-	source := strings.ReplaceAll(bbcDefinition, "bbc.com, bbc.co.uk", "example.com")
+	source := strings.ReplaceAll(bbcDefinition, "bbc.com, bbc.co.uk", "93.184.216.34")
 	html := `<article><h1>Meaningful report</h1><p>This is the main paragraph with enough factual reporting to retain the article and test actual default cleaning.</p>
 <h1>Optional sidebar explanation survives only without heuristic cleaning.</h1>
 <div data-component="recommendations">Explicit removal always wins.</div>
@@ -206,7 +206,7 @@ func TestDefinitionsCleanerAndSanitization(t *testing.T) {
 			}
 			s, _ := localDefinitions(t, input)
 			for _, format := range []string{"html", "markdown", "text"} {
-				r, err := New(WithDefinitions(s), WithContentType(format)).ParseHTML(context.Background(), html, "https://example.com/report")
+				r, err := New(WithDefinitions(s), WithContentType(format)).ParseHTML(context.Background(), html, "https://93.184.216.34/report")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -222,7 +222,7 @@ func TestDefinitionsCleanerAndSanitization(t *testing.T) {
 				if !strings.Contains(r.Content, "main paragraph") {
 					t.Errorf("lost article: %s", r.Content)
 				}
-				if format == "html" && !strings.Contains(r.Content, "https://example.com/next") {
+				if format == "html" && !strings.Contains(r.Content, "https://93.184.216.34/next") {
 					t.Errorf("lost URL: %s", r.Content)
 				}
 			}
@@ -284,7 +284,7 @@ func TestDefinitionsGenericIsolationAndOrderedGroups(t *testing.T) {
 
 	for _, snapshot := range []*Definitions{nil, {}, s} {
 		client := New(WithDefinitions(snapshot))
-		r, err := client.ParseHTML(context.Background(), `<article><h1>Generic title</h1><p>Generic fallback provides meaningful article content without any local matching definition.</p></article>`, "https://example.com/a")
+		r, err := client.ParseHTML(context.Background(), `<article><h1>Generic title</h1><p>Generic fallback provides meaningful article content without any local matching definition.</p></article>`, "https://93.184.216.34/a")
 		if err != nil || !strings.Contains(r.Content, "Generic fallback") {
 			t.Fatalf("%+v %v", r, err)
 		}
