@@ -188,6 +188,16 @@ func TestMatching(t *testing.T) {
 	}
 }
 
+func TestMetadataAttributeNameIsLowercased(t *testing.T) {
+	s, err := LoadFiles(map[string][]byte{"site.yaml": []byte(strings.Replace(valid, "- text: h1", "- attribute: {selector: h1, name: Data-Title}", 1))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Match("example.com").Title.Selectors[0].Attribute; got != "data-title" {
+		t.Fatalf("attribute name %q, want data-title to match parsed HTML", got)
+	}
+}
+
 func TestMetadataErrorOrder(t *testing.T) {
 	for want, fields := range map[string]string{
 		"metadata.title":  "  lead_image_url: x\n  author: x\n  title: x\n",

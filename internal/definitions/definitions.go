@@ -445,6 +445,8 @@ func (p *validator) field(n *yaml.Node, path string) (*extractors.FieldExtractor
 			if err == nil && !attributePattern.MatchString(entry.Attribute) {
 				err = p.bad(a["name"], path+".attribute.name", "invalid attribute name")
 			}
+			// The HTML parser lowercases attribute names, as transform validation does.
+			entry.Attribute = strings.ToLower(entry.Attribute)
 		} else {
 			entry, err = p.textCapture(m["text_capture"], path+".text_capture")
 		}
