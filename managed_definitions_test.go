@@ -720,9 +720,9 @@ func TestLoadManagedDefinitionsRepairsDamagedCachedSnapshot(t *testing.T) {
 					t.Fatalf("online load over damaged cache = %+v", repaired)
 				}
 				for file, want := range map[string][]byte{"bundle.tar": archive, "manifest.json": manifest} {
-					got, err := os.ReadFile(filepath.Join(directory, file)) //nolint:gosec // The path is inside the test's temporary cache.
-					if err != nil || !bytes.Equal(got, want) {
-						t.Fatalf("stored %s after repair: %d bytes, err %v; want the %d validated bytes", file, len(got), err, len(want))
+					got, readErr := os.ReadFile(filepath.Join(directory, file)) //nolint:gosec // The path is inside the test's temporary cache.
+					if readErr != nil || !bytes.Equal(got, want) {
+						t.Fatalf("stored %s after repair: %d bytes, err %v; want the %d validated bytes", file, len(got), readErr, len(want))
 					}
 				}
 				entries, err := os.ReadDir(filepath.Join(cache, "snapshots", "synthetic-1"))
