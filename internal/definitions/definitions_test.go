@@ -32,7 +32,7 @@ func TestDirectoryNumericalLimits(t *testing.T) {
 	}
 }
 
-func TestUnreadableSourceAndSyntaxCause(t *testing.T) {
+func TestUnreadableSourceCause(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "site.yaml")
 	write(t, dir, "site.yaml", valid)
@@ -40,15 +40,19 @@ func TestUnreadableSourceAndSyntaxCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(path, 0600) })
+	if _, err := os.ReadFile(path); err == nil { //nolint:gosec // The path is inside the test's temporary directory.
+		t.Skip("mode 0 does not deny reads here, for example as root or on Windows")
+	}
 	s, err := LoadDirectory(dir)
 	if s != nil || !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("expected unreadable cause: %v", err)
 	}
-	if err = os.Chmod(path, 0600); err != nil {
-		t.Fatal(err)
-	}
+}
+
+func TestSyntaxCause(t *testing.T) {
+	dir := t.TempDir()
 	write(t, dir, "site.yaml", "schema: 1\nhosts: [unterminated\n")
-	_, err = LoadDirectory(dir)
+	_, err := LoadDirectory(dir)
 	var diagnostic *Error
 	if !errors.As(err, &diagnostic) || diagnostic.Line == 0 || diagnostic.Unwrap() == nil {
 		t.Fatalf("syntax diagnostic: %#v", diagnostic)
