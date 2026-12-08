@@ -50,7 +50,7 @@ func TestMarkdownLinkTitleSerialization(t *testing.T) {
 		{"terminal backslash", `<p><a href="https://example.test/detail" title="ends \">label</a></p>`, `[label](https://example.test/detail "ends \\")`},
 		{"backslash before quote", `<p><a href="https://example.test/detail" title="slash \&quot;quote">label</a></p>`, `[label](https://example.test/detail "slash \\\"quote")`},
 		{"multiline", "<p><a href=\"https://example.test/detail\" title=\"line one\r\nline two\">label</a></p>", `[label](https://example.test/detail "line one line two")`},
-		{"parenthesized destination", `<p><a href="https://example.test/detail_(safe)" title="title">label</a></p>`, `[label](https://example.test/detail_(safe) "title")`},
+		{"parenthesized destination", `<p><a href="https://example.test/detail_(safe)" title="title">label</a></p>`, `[label](https://example.test/detail_%28safe%29 "title")`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := convertToMarkdown(tc.html); got != tc.want {
