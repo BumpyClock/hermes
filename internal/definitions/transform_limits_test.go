@@ -16,7 +16,7 @@ func TestTransformExactContentLimits(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "site.yaml", valid+`  transforms:
     - target: root
-      element.rename: {tag: article}
+      element.rename: {tag: section}
 `)
 	snapshot, err := LoadDirectory(dir)
 	if err != nil {
@@ -42,7 +42,7 @@ func TestTransformExactContentLimits(t *testing.T) {
 					}
 				case "work":
 					// Initial nodes/data, clone, step walk/match, and rename bytes.
-					overhead := (1 + len("article")) + 1 + 1 + 3 + 1 + len("article")
+					overhead := (1 + len("article")) + 1 + 1 + 3 + 1 + len("section")
 					root.AppendChild(&html.Node{Type: html.TextNode, Data: strings.Repeat("x", MaxTransformWork+delta-overhead)})
 				}
 				source := goquery.NewDocumentFromNode(root).Selection
@@ -51,7 +51,7 @@ func TestTransformExactContentLimits(t *testing.T) {
 					if err != nil || output == nil {
 						t.Fatalf("valid %s boundary rejected: %v", dimension, err)
 					}
-					if output.Find("article").Length() != 1 {
+					if output.Find("section").Length() != 1 || output.Find("article").Length() != 0 {
 						t.Fatal("valid boundary did not execute the transform")
 					}
 				} else {
