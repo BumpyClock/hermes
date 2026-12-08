@@ -10,6 +10,9 @@ import (
 )
 
 func BenchmarkGeneric(b *testing.B) {
+	if os.Getenv("HERMES_COMPAT_FIXTURES") == "" {
+		b.Skip("HERMES_COMPAT_FIXTURES is set only by the compatibility runner")
+	}
 	for _, name := range []string{"article.html", "nytimes.html", "arstechnica.html"} {
 		body, err := os.ReadFile(filepath.Join(os.Getenv("HERMES_COMPAT_FIXTURES"), name)) //nolint:gosec // The compatibility runner selects a local fixture directory.
 		if err != nil {

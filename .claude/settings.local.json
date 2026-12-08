@@ -56,8 +56,7 @@
       "Bash(./hermes.exe:*)",
       "Bash(git log:*)",
       "WebFetch(domain:www.engadget.com)",
-      "Bash(git status:*)",
-      "Read(//Users/adityasharma/Projects/hermes/internal/extractors/generic/**)"
+      "Bash(git status:*)"
     ],
     "deny": [],
     "ask": [],
