@@ -740,7 +740,19 @@ func renderInlineWrapperWhitespace(content string, selection *goquery.Selection,
 	if inner == "" {
 		return md.String(preserveMarkdownUnicodeEdges(leading + trailing))
 	}
+	if delimiter == "_" && underscoreTouchesWord(selection.Get(0), leading == "", trailing == "") {
+		// CommonMark rejects intraword underscores; asterisks may open or close there.
+		delimiter = "*"
+	}
 	return md.String(preserveMarkdownUnicodeEdges(leading + delimiter + inner + delimiter + trailing))
+}
+
+func underscoreTouchesWord(node *html.Node, tightStart, tightEnd bool) bool {
+	isWord := func(character rune, ok bool) bool {
+		return ok && !unicode.IsSpace(character) && !isCommonMarkPunctuation(character)
+	}
+	return tightStart && isWord(lastTextRune(node.PrevSibling)) ||
+		tightEnd && isWord(firstTextRune(node.NextSibling))
 }
 
 func splitInlineWrapperWhitespace(value string) (leading, inner, trailing string) {
