@@ -584,6 +584,155 @@ func TestLoadManagedDefinitionsRejectsChangedKnownIdentity(t *testing.T) {
 	}
 }
 
+// A partial identity file fails its pin on every later startup, so the loader
+// must only ever expose a complete one. A crash cannot be simulated, so these
+// cases pin the observable contract of the write.
+func TestLoadManagedDefinitionsRecordsOnlyCompleteIdentities(t *testing.T) {
+	manifest, archive := managedBundle(t)
+	digest := digestFromManifest(t, manifest)
+	modes := map[string]func(cache string, transport http.RoundTripper) ManagedDefinitionsOptions{
+		"pinned": func(cache string, transport http.RoundTripper) ManagedDefinitionsOptions {
+			return ManagedDefinitionsOptions{Version: "synthetic-1", CacheDirectory: cache, Transport: transport}
+		},
+		"automatic": func(cache string, transport http.RoundTripper) ManagedDefinitionsOptions {
+			return ManagedDefinitionsOptions{Automatic: true, CacheDirectory: cache, Transport: transport}
+		},
+	}
+	online := map[string]http.RoundTripper{
+		"pinned": managedReleaseTransport(t, "synthetic-1", manifest, archive),
+		"automatic": managedAutomaticTransport(t, []automaticRelease{
+			{tag: "synthetic-1", publishedAt: "2026-01-01T00:00:00Z", manifest: manifest, archive: archive},
+		}),
+	}
+	offline := managedTransport(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("publisher unreachable")
+	})
+	identityEntries := func(t *testing.T, cache string) []string {
+		t.Helper()
+		entries, err := os.ReadDir(filepath.Join(cache, "identities"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		return names
+	}
+	// A crashed writer's leftover, named as the loader names its temporary files.
+	const leftover = ".identity-123456.tmp"
+
+	for mode, options := range modes {
+		t.Run(mode+"/complete identity and no temporary file", func(t *testing.T) {
+			cache := t.TempDir()
+			if _, err := LoadManagedDefinitions(context.Background(), options(cache, online[mode])); err != nil {
+				t.Fatal(err)
+			}
+			if got := identityEntries(t, cache); len(got) != 1 || got[0] != "synthetic-1.json" {
+				t.Fatalf("identity entries = %v, want only synthetic-1.json", got)
+			}
+			data, err := os.ReadFile(filepath.Join(cache, "identities", "synthetic-1.json")) //nolint:gosec // The path is inside the test's temporary cache.
+			if err != nil {
+				t.Fatal(err)
+			}
+			var recorded struct {
+				Version string `json:"version"`
+				Digest  string `json:"digest"`
+			}
+			if err = json.Unmarshal(data, &recorded); err != nil || recorded.Version != "synthetic-1" || recorded.Digest != digest {
+				t.Fatalf("recorded identity %q = %+v, err %v", data, recorded, err)
+			}
+		})
+
+		t.Run(mode+"/crashed writer leftover is ignored", func(t *testing.T) {
+			cache := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(cache, "identities"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(cache, "identities", leftover), []byte(`{"version":"synth`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadManagedDefinitions(context.Background(), options(cache, online[mode])); err != nil {
+				t.Fatalf("online load beside a leftover: %v", err)
+			}
+			fallback, err := LoadManagedDefinitions(context.Background(), options(cache, offline))
+			if err != nil || fallback.Digest != digest || fallback.UpdateStatus != "cache-after-failure" {
+				t.Fatalf("offline load beside a leftover = %+v, err %v", fallback, err)
+			}
+		})
+
+		t.Run(mode+"/failed write leaves no identity", func(t *testing.T) {
+			cache := t.TempDir()
+			identities := filepath.Join(cache, "identities")
+			if err := os.MkdirAll(identities, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(identities, 0o500); err != nil { //nolint:gosec // The test denies writes to its own temporary directory.
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(identities, 0o700) }) //nolint:gosec // Restores the test's own temporary directory.
+			if probe, err := os.CreateTemp(identities, "probe"); err == nil {
+				_ = probe.Close()
+				t.Skip("directory permissions do not deny writes here")
+			}
+			loaded, err := LoadManagedDefinitions(context.Background(), options(cache, online[mode]))
+			if err == nil && loaded.CacheStatus == "activated" {
+				t.Fatalf("load activated without recording its identity: %+v", loaded)
+			}
+			if got := identityEntries(t, cache); len(got) != 0 {
+				t.Fatalf("failed identity write left %v", got)
+			}
+		})
+
+		// An identity recorded while the archive downloads must not be replaced.
+		t.Run(mode+"/identity recorded during download is kept", func(t *testing.T) {
+			cache := t.TempDir()
+			path := filepath.Join(cache, "identities", "synthetic-1.json")
+			other := []byte(`{"version":"synthetic-1","digest":"` + strings.Repeat("a", 64) + `"}`)
+			transport := managedTransport(func(request *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(request.URL.Path, ".tar") {
+					if err := os.WriteFile(path, other, 0o600); err != nil {
+						return nil, err
+					}
+				}
+				return online[mode].RoundTrip(request)
+			})
+			_, err := LoadManagedDefinitions(context.Background(), options(cache, transport))
+			if err == nil || !strings.Contains(err.Error(), "changed known archive identity") {
+				t.Fatalf("load over a concurrently recorded identity = %v, want changed identity rejection", err)
+			}
+			if got, readErr := os.ReadFile(path); readErr != nil || !bytes.Equal(got, other) { //nolint:gosec // The path is inside the test's temporary cache.
+				t.Fatalf("recorded identity = %q (err %v), want it unchanged", got, readErr)
+			}
+		})
+
+		// Trusting a new download over an unreadable identity would bypass the
+		// changed-digest rejection, so a damaged identity stays as it is.
+		t.Run(mode+"/truncated identity is not replaced", func(t *testing.T) {
+			cache := t.TempDir()
+			if _, err := LoadManagedDefinitions(context.Background(), options(cache, online[mode])); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(cache, "identities", "synthetic-1.json")
+			if err := os.Truncate(path, 10); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(path) //nolint:gosec // The path is inside the test's temporary cache.
+			if err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := LoadManagedDefinitions(context.Background(), options(cache, online[mode]))
+			if err == nil && loaded.CacheStatus == "activated" {
+				t.Fatalf("load trusted a download over a truncated identity: %+v", loaded)
+			}
+			after, err := os.ReadFile(path) //nolint:gosec // The path is inside the test's temporary cache.
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatalf("truncated identity changed from %q to %q (err %v)", before, after, err)
+			}
+		})
+	}
+}
+
 func TestLoadManagedDefinitionsCancellationAndInvalidArchive(t *testing.T) {
 	manifest, archive := managedBundle(t)
 	cache := t.TempDir()

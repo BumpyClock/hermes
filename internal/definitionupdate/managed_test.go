@@ -283,3 +283,22 @@ func treeEntries(t *testing.T, root string) []string {
 	}
 	return entries
 }
+
+// A failed rename must not leave the temporary identity file behind.
+func TestReplaceFileRemovesTemporaryFileOnFailure(t *testing.T) {
+	directory := t.TempDir()
+	target := filepath.Join(directory, "synthetic-1.json")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "occupied"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceFile(target, []byte("{}")); err == nil {
+		t.Fatal("replaceFile over a non-empty directory succeeded")
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "synthetic-1.json" {
+		t.Fatalf("entries after failed replace = %v, err %v; want only the target", entries, err)
+	}
+}
