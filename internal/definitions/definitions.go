@@ -280,7 +280,7 @@ func (p *validator) check(n *yaml.Node, field string, depth int) error {
 					return p.bad(child, field, "mapping keys must be strings")
 				}
 				if seen[child.Value] {
-					return p.bad(child, field+"."+child.Value, "duplicate key")
+					return p.bad(child, strings.TrimPrefix(field+"."+child.Value, "."), "duplicate key")
 				}
 				seen[child.Value] = true
 			}
