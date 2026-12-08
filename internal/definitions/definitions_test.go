@@ -1,12 +1,15 @@
 package definitions
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/html"
 )
 
 func TestDirectoryNumericalLimits(t *testing.T) {
@@ -230,6 +233,21 @@ func TestContextAndStructuralLimits(t *testing.T) {
 		_, err = LoadDirectory(dir)
 		if !errors.As(err, &e) || e.Err.Error() != "YAML structural limit exceeded" {
 			t.Fatalf("excessive structure error: %v", err)
+		}
+	}
+}
+
+func TestRequiredJSONValueRejectsBlankResult(t *testing.T) {
+	node := &html.Node{Type: html.ElementNode, Data: "div", Attr: []html.Attribute{{Key: "data-props", Val: `{"src":"   "}`}}}
+	for _, required := range []bool{true, false} {
+		source := jsonValueSource{input: attributeInput{name: "data-props", required: required}, path: []jsonPathSegment{{field: "src"}}}
+		value, ok, err := source.read(&execution{ctx: context.Background(), remaining: MaxTransformWork}, node)
+		if required && (ok || err == nil || err.Error() != "required JSON value: JSON path result is empty") {
+			t.Fatalf("required blank result = %q, %v, %v", value, ok, err)
+		}
+		// Only required values must be nonblank; an optional blank string is still a value.
+		if !required && (value != "   " || !ok || err != nil) {
+			t.Fatalf("optional blank result = %q, %v, %v", value, ok, err)
 		}
 	}
 }
