@@ -455,8 +455,8 @@ func (p *validator) constructNode(n *yaml.Node, path string) (constructedNode, e
 	if a.fields["text"] != nil {
 		node.text = a.string("text", true)
 	}
-	if node.tag == "img" && node.text != "" {
-		a.reject("text", "img nodes cannot have text")
+	if (node.tag == "img" || node.tag == "br") && node.text != "" {
+		a.reject("text", node.tag+" nodes cannot have text")
 	}
 	attributes, err := p.constructedAttributes(a.fields["attributes"], path+".attributes")
 	if err != nil {

@@ -148,7 +148,7 @@ avoids cartesian cloning when a content root has several noscript elements.
 Rename tags are explicitly limited to:
 `a article aside b blockquote caption code dd del div dl dt em figcaption figure
 h1 h2 h3 h4 h5 h6 i li ol p pre s section span strong table tbody td tfoot th
-thead tr u ul`. Constructed tags add only `br` and `img`; `img` cannot contain
+thead tr u ul`. Constructed tags add only `br` and `img`; neither can contain
 text. Void, executable, raw-text and noscript target tags are not accepted.
 Sanitization may still discard tags or attributes in the output.
 
