@@ -33,7 +33,7 @@ func WithDefinitions(snapshot *Definitions) Option
 | `WithUserAgent` | Sets the `User-Agent` header. The default is `hermes.DefaultUserAgent`. |
 | `WithAllowPrivateNetworks` | Permits private network and localhost URLs. The default is `false`. |
 | `WithContentType` | Sets the format of `Result.Content`. The default is `"html"`. |
-| `WithDefinitions` | Uses one immutable external snapshot loaded before client construction. A nil or zero-value snapshot selects generic extraction only. As with every option, the last `WithDefinitions` wins, so a later nil snapshot clears an earlier one. |
+| `WithDefinitions` | Uses one immutable external snapshot loaded before client construction. A nil or zero-value snapshot selects generic extraction only. The last `WithDefinitions` wins, so a later nil snapshot clears an earlier one. |
 
 `LoadDefinitions` reads a local directory; `LoadManagedDefinitions` acquires or
 revalidates a managed snapshot at startup. Both return errors separately from

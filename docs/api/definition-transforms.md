@@ -47,7 +47,8 @@ content:
 `content.preserve` is a nonempty sequence of CSS selectors evaluated on the
 transformed content. It protects matching elements and their descendants from
 the default cleaner's image, empty-node, heading, and conditional-content
-heuristics. It does not affect explicit `remove` selectors, raw/executable tag
+heuristics. An element that contains a preserved element is also kept, though
+the cleaner can still rename it. It does not affect explicit `remove` selectors, raw/executable tag
 stripping, URL normalization, attribute cleaning, or final sanitization.
 
 ## Metadata text capture
