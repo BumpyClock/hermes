@@ -162,7 +162,8 @@ func TestDefinitionsStructuredValueOptionalAndLimitBehavior(t *testing.T) {
 	}
 
 	deep := strings.Repeat(`{"a":`, DefinitionCapabilities().MaxJSONDepth+1) + `"/image.jpg"` + strings.Repeat(`}`, DefinitionCapabilities().MaxJSONDepth+1)
-	limited := transformDefinitions(t, `    - target: descendants
+	t.Run("required JSON depth", func(t *testing.T) {
+		requireGenericFallback(t, `    - target: descendants
       selector: .media
       attribute.set_from:
         name: src
@@ -171,14 +172,12 @@ func TestDefinitionsStructuredValueOptionalAndLimitBehavior(t *testing.T) {
             attribute: data-props
             path: [{field: a}]
             required: true
-`)
-	r, err = New(WithDefinitions(limited)).ParseHTML(context.Background(), `<article><p>Bounded JSON input.</p><div class="media" data-props='`+deep+`'>Media</div></article>`, "https://93.184.216.34/story")
-	var parseError *ParseError
-	if r != nil || !errors.Is(err, ErrDefinitionTransformLimit) || !errors.As(err, &parseError) || parseError.Code != ErrExtract {
-		t.Fatalf("JSON depth limit did not surface: result=%v error=%v", r, err)
-	}
+`, `<article><p>Bounded JSON input.</p><div class="media" data-props='`+deep+`'>Media</div></article>`)
+	})
 
-	optionalDepth := transformDefinitions(t, `    - target: descendants
+	// An optional input does not turn a depth limit into an ordinary miss.
+	t.Run("optional JSON depth", func(t *testing.T) {
+		requireGenericFallback(t, `    - target: descendants
       selector: .media
       attribute.set_from:
         name: src
@@ -186,13 +185,12 @@ func TestDefinitionsStructuredValueOptionalAndLimitBehavior(t *testing.T) {
           json:
             attribute: data-props
             path: [{field: a}]
-`)
-	r, err = New(WithDefinitions(optionalDepth)).ParseHTML(context.Background(), `<article><p>Optional bounded JSON depth.</p><div class="media" data-props='`+deep+`'>Media</div></article>`, "https://93.184.216.34/story")
-	if r != nil || !errors.Is(err, ErrDefinitionTransformLimit) || !errors.As(err, &parseError) || parseError.Code != ErrExtract {
-		t.Fatalf("optional JSON depth limit was swallowed: result=%v error=%v", r, err)
-	}
+`, `<article><p>Optional bounded JSON depth.</p><div class="media" data-props='`+deep+`'>Media</div></article>`)
+	})
 
-	oversized := transformDefinitions(t, `    - target: descendants
+	t.Run("JSON bytes", func(t *testing.T) {
+		large := `{"src":"` + strings.Repeat("a", DefinitionCapabilities().MaxValueBytes) + `"}`
+		requireGenericFallback(t, `    - target: descendants
       selector: .media
       attribute.set_from:
         name: src
@@ -201,12 +199,8 @@ func TestDefinitionsStructuredValueOptionalAndLimitBehavior(t *testing.T) {
             attribute: data-props
             path: [{field: src}]
             required: true
-`)
-	large := `{"src":"` + strings.Repeat("a", DefinitionCapabilities().MaxValueBytes) + `"}`
-	r, err = New(WithDefinitions(oversized)).ParseHTML(context.Background(), `<article><p>Bounded JSON bytes.</p><div class="media" data-props='`+large+`'>Media</div></article>`, "https://93.184.216.34/story")
-	if r != nil || !errors.Is(err, ErrDefinitionTransformLimit) {
-		t.Fatalf("JSON byte limit did not surface: result=%v error=%v", r, err)
-	}
+`, `<article><p>Bounded JSON bytes.</p><div class="media" data-props='`+large+`'>Media</div></article>`)
+	})
 }
 
 func TestDefinitionsNamedAbendblattAlgorithm(t *testing.T) {

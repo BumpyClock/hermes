@@ -19,25 +19,8 @@ func TestDefinitionsAttributeScansChargeOptionalMissesAndRemovals(t *testing.T) 
       attribute.remove: {name: data-remove-` + strconv.Itoa(i) + `}
 `)
 	}
-	definitions := transformDefinitions(t, steps.String())
-	source := attributeHeavyArticle(512, 128)
-	const articleURL = "https://93.184.216.34/story"
-	client := New(WithDefinitions(definitions), WithTransport(definitionTransport(func(r *http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader(source)), Request: r}, nil
-	})))
-	for _, op := range []string{"Parse", "ParseHTML"} {
-		var result *Result
-		var err error
-		if op == "Parse" {
-			result, err = client.Parse(context.Background(), articleURL)
-		} else {
-			result, err = client.ParseHTML(context.Background(), source, articleURL)
-		}
-		var parseError *ParseError
-		if result != nil || !errors.Is(err, ErrDefinitionTransformLimit) || !errors.As(err, &parseError) || parseError.Code != ErrExtract || parseError.Op != op {
-			t.Fatalf("%s did not charge inspected attributes: result=%v error=%v", op, result, err)
-		}
-	}
+	// Charging every inspected attribute exhausts the work budget.
+	requireGenericFallback(t, steps.String(), attributeHeavyArticle(512, 128))
 }
 
 type attributeScanContext struct {

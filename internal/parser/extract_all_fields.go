@@ -5,6 +5,7 @@ package parser
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/url"
@@ -21,6 +22,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/BumpyClock/hermes/internal/cleaners"
+	"github.com/BumpyClock/hermes/internal/definitions"
 	"github.com/BumpyClock/hermes/internal/extractors"
 	"github.com/BumpyClock/hermes/internal/extractors/generic"
 	"github.com/BumpyClock/hermes/internal/utils/dom"
@@ -74,10 +76,13 @@ func (h *Hermes) extractAllFieldsWithContext(ctx context.Context, doc *goquery.D
 
 	// Try an explicitly configured definition rule, preserving site metadata.
 	definitionResult, err := h.tryDefinitionExtractor(ctx, doc, targetURL, parsedURL, opts, result, metaCache)
-	if err != nil {
+	switch {
+	case errors.Is(err, definitions.ErrTransformLimit):
+		// The rule's transforms ran on a detached copy and produced no output.
+		// A document too large for them is extracted as if no rule matched.
+	case err != nil:
 		return nil, err
-	}
-	if definitionResult != nil {
+	case definitionResult != nil:
 		return definitionResult, nil
 	}
 

@@ -151,19 +151,14 @@ func TestDefinitionsDOMOptionalDetachedTargetAndAncestorMove(t *testing.T) {
 	}
 }
 
-func TestDefinitionsDOMGeneratedNodeLimit(t *testing.T) {
-	s := transformDefinitions(t, `    - target: root
+func TestDefinitionsDOMGeneratedNodeLimitUsesGenericExtraction(t *testing.T) {
+	source := "<article>" + strings.Repeat(`<div class="slot"></div>`, DefinitionCapabilities().MaxContentNodes/2) + "</article>"
+	requireGenericFallback(t, `    - target: root
       element.create:
         target: {selector: .slot, select: all}
         position: append
         node: {tag: p, text: "Generated"}
-`)
-	source := "<article>" + strings.Repeat(`<div class="slot"></div>`, DefinitionCapabilities().MaxContentNodes/2) + "</article>"
-	r, err := New(WithDefinitions(s)).ParseHTML(context.Background(), source, "https://93.184.216.34/story")
-	var pe *ParseError
-	if r != nil || !errors.Is(err, ErrDefinitionTransformLimit) || !errors.As(err, &pe) || pe.Code != ErrExtract {
-		t.Fatalf("generated node limit was not surfaced: result=%v error=%v", r, err)
-	}
+`, source)
 }
 
 func TestDefinitionsCleanerPreserveDoesNotBypassSanitization(t *testing.T) {

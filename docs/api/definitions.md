@@ -90,6 +90,8 @@ together, and contribute their outer HTML.
 Ordered transforms run on selected content copies, followed by removal selectors
 and then default cleaning. See [ordered transforms](definition-transforms.md)
 for the typed operations, predicates, required-input policy and execution limits.
+A document that exceeds an execution limit gets generic extraction, as if no
+definition matched its host.
 `default_cleaner` defaults to true. False skips heuristic/default cleanup but
 does not bypass output sanitization (including Markdown/text conversion),
 absolute URL resolution, URL validation, context cancellation or SSRF checks.
