@@ -123,6 +123,12 @@ func TestGenericAuthorExtractor_ExtractFromSelectors(t *testing.T) {
 			expected: "",
 		},
 		{
+			name: "Keep an author link when page state classes mention navigation",
+			html: `<html class="nav-ready"><body class="menu-open has-sidebar"><main><a rel="author" href="/profile">Jane Doe</a></main>
+				</body></html>`,
+			expected: "Jane Doe",
+		},
+		{
 			name: "Ignore complementary navigation while continuing to a byline",
 			html: `<html><body><div role="complementary"><a rel="author" href="/profile">Visit profile</a></div>
 				<div class="byline">By Jane Doe</div><article><p>Article body.</p></article></body></html>`,
