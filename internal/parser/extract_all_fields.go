@@ -547,7 +547,7 @@ func newMarkdownConverter() *md.Converter {
 					// Resolve template placeholders in image URLs
 					src = resolveImageTemplateURL(src, selec)
 
-					result := fmt.Sprintf("![%s](%s)", alt, src)
+					result := fmt.Sprintf("![%s](%s)", escapeMarkdownAttributeLabel(alt), escapeMarkdownDestination(src))
 					return &result
 				},
 			},
@@ -620,7 +620,7 @@ func markdownLink(content string, selection *goquery.Selection) *string {
 		if leadingWhitespace != "" || trailingWhitespace != "" {
 			return md.String(" ")
 		}
-		content = selection.AttrOr("title", selection.AttrOr("aria-label", ""))
+		content = escapeMarkdownAttributeLabel(selection.AttrOr("title", selection.AttrOr("aria-label", "")))
 	}
 	if content == "" {
 		return md.String("")
@@ -631,7 +631,7 @@ func markdownLink(content string, selection *goquery.Selection) *string {
 	if value, ok := selection.Attr("title"); ok {
 		title = ` "` + escapeMarkdownLinkTitle(value) + `"`
 	}
-	result := fmt.Sprintf("[%s](%s%s)", content, href, title)
+	result := fmt.Sprintf("[%s](%s%s)", content, escapeMarkdownDestination(href), title)
 	if leadingWhitespace != "" {
 		result = leadingWhitespace + result
 	}
@@ -673,6 +673,29 @@ func escapeMarkdownLinkLabel(value string) string {
 	value = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(value)
 	return strings.ReplaceAll(value, "\n", "\\\n")
 }
+
+// escapeMarkdownDestination percent-encodes the characters that end or escape
+// an inline link destination, so a publisher URL cannot close its own link and
+// start another one. Every parenthesis is encoded because renderers disagree
+// about balanced parentheses.
+func escapeMarkdownDestination(destination string) string {
+	return markdownDestinationReplacer.Replace(destination)
+}
+
+var markdownDestinationReplacer = strings.NewReplacer(
+	"(", "%28", ")", "%29", `\`, "%5C", "<", "%3C", ">", "%3E",
+	" ", "%20", "\t", "%09", "\n", "%0A", "\f", "%0C", "\r", "%0D",
+)
+
+// escapeMarkdownAttributeLabel escapes raw attribute text used as a link or
+// image label. Element text reaches labels already escaped by the converter.
+func escapeMarkdownAttributeLabel(value string) string {
+	return markdownAttributeLabelReplacer.Replace(value)
+}
+
+var markdownAttributeLabelReplacer = strings.NewReplacer(
+	`\`, `\\`, "[", `\[`, "]", `\]`, "\r\n", " ", "\r", " ", "\n", " ",
+)
 
 func escapeMarkdownLinkTitle(value string) string {
 	value = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(value)
