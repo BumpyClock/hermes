@@ -61,7 +61,7 @@ func TestManagedDefinitionsCandidate(t *testing.T) {
 	for _, automatic := range []bool{false, true} {
 		t.Run(map[bool]string{false: "pinned", true: "automatic"}[automatic], func(t *testing.T) {
 			options := ManagedDefinitionsOptions{
-				Version: manifest.Version, CacheDirectory: managedTestCache(t),
+				Version: manifest.Version, CacheDirectory: t.TempDir(),
 				Transport: managedReleaseTransport(t, manifest.Version, manifestBytes, archive),
 			}
 			if automatic {
@@ -90,7 +90,7 @@ func TestManagedDefinitionsCandidate(t *testing.T) {
 				t.Fatalf("expected warning with identical validated cache: %+v", cached)
 			}
 			checkCandidateMatches(t, suite, local, cached.Snapshot)
-			options.CacheDirectory = managedTestCache(t)
+			options.CacheDirectory = t.TempDir()
 			if missing, missingErr := LoadManagedDefinitions(context.Background(), options); missingErr == nil || missing != nil {
 				t.Fatal("offline acquisition without a cache must fail")
 			}
