@@ -198,6 +198,9 @@ func (a *arguments) target() selectorTarget {
 }
 
 func (a *arguments) require(names ...string) error {
+	if a.err != nil {
+		return a.err
+	}
 	for _, name := range names {
 		if a.fields[name] == nil {
 			return a.p.bad(a.node, a.path+"."+name, "required field")
@@ -513,6 +516,9 @@ func (p *validator) capture(n *yaml.Node, path string) (operation, error) {
 
 func (p *validator) scalarSource(n *yaml.Node, path string) (scalarSource, error) {
 	a := p.arguments(n, path, "literal", "attribute", "descendant_attribute", "json", "required")
+	if a.err != nil {
+		return nil, a.err
+	}
 	sources := 0
 	for _, name := range []string{"literal", "attribute", "descendant_attribute", "json"} {
 		if a.fields[name] != nil {

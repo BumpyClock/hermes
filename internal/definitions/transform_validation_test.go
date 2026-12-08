@@ -105,6 +105,31 @@ func TestTransformValidation(t *testing.T) {
 	}
 }
 
+func TestTransformValidationNamesFirstProblem(t *testing.T) {
+	const step = "content.transforms[1]."
+	for _, test := range []struct {
+		name, step, field, cause string
+	}{
+		{"misspelled create key", `{target: root, element.create: {target: {selector: figure}, positionn: append, node: {tag: p}}}`, step + "element.create.positionn", "unsupported field"},
+		{"misspelled noscript key", `{target: root, noscript.recover: {sources: {selector: noscript}, target: {selector: .slot}, position: replace}}`, step + "noscript.recover.sources", "unsupported field"},
+		{"misspelled json key", `{target: root, attribute.set_from: {name: src, value: {json: {attribute: data-props, pathh: [{field: a}]}}}}`, step + "attribute.set_from.value.json.pathh", "unsupported field"},
+		{"misspelled scalar source key", `{target: root, attribute.set_from: {name: src, value: {attribute: data-src, requird: true}}}`, step + "attribute.set_from.value.requird", "unsupported field"},
+		{"missing create node", `{target: root, element.create: {target: {selector: figure}, position: append}}`, step + "element.create.node", "required field"},
+		{"missing json path", `{target: root, attribute.set_from: {name: src, value: {json: {attribute: data-props}}}}`, step + "attribute.set_from.value.json.path", "required field"},
+		{"missing scalar source", `{target: root, attribute.set_from: {name: src, value: {required: true}}}`, step + "attribute.set_from.value", "expected exactly one scalar source"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, "site.yaml", valid+"  transforms:\n    - "+test.step+"\n")
+			_, err := LoadDirectory(dir)
+			var diagnostic *Error
+			if !errors.As(err, &diagnostic) || diagnostic.Field != test.field || diagnostic.Err.Error() != test.cause {
+				t.Fatalf("error %v, want field %q cause %q", err, test.field, test.cause)
+			}
+		})
+	}
+}
+
 func TestTransformLoadBoundaries(t *testing.T) {
 	for _, test := range []struct {
 		name, step string
