@@ -351,10 +351,16 @@ func TestCompleteGateRequiresExactApprovedEvidence(t *testing.T) {
 		t.Fatalf("exact 125-member approved gate rejected: %v", err)
 	}
 	gate.PayloadSHA256 = strings.Repeat("c", 64)
-	if err := m.CheckCoverage(files, suite, gate); err == nil {
-		t.Fatal("changed approved payload accepted")
+	if err := m.CheckCoverage(files, suite, gate); err == nil || !strings.Contains(err.Error(), "does not match pinned") {
+		t.Fatalf("coverage pinned to a different approved payload accepted: %v", err)
 	}
 	gate.PayloadSHA256 = coverage.PayloadSHA256
+	approvedRecord := m.Files[0]
+	m.Files[0].SHA256 = strings.Repeat("d", 64)
+	if err := m.CheckCoverage(files, suite, gate); err == nil || !strings.Contains(err.Error(), "complete payload differs from approved cohort evidence") {
+		t.Fatalf("changed payload record accepted under unchanged gate and coverage: %v", err)
+	}
+	m.Files[0] = approvedRecord
 	fake := true
 	suite.Cases[0].Synthetic = &fake
 	if err := m.CheckCoverage(files, suite, gate); err == nil {
