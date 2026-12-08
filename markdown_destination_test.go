@@ -46,7 +46,7 @@ func TestMarkdownLinkAndImageAttributesCannotInjectLinks(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			html := `<html><head><title>T</title></head><body><article><h1>Title here</h1>` + prose +
 				`<p>See ` + test.fragment + ` for more.</p>` + prose + `</article></body></html>`
-			result, err := client.ParseHTML(context.Background(), html, "https://example.com/post")
+			result, err := client.ParseHTML(context.Background(), html, "https://93.184.216.34/post")
 			if err != nil {
 				t.Fatal(err)
 			}
