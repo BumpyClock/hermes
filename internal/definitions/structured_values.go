@@ -91,6 +91,9 @@ func (s jsonValueSource) read(e *execution, node *html.Node) (string, bool, erro
 	if !ok {
 		return s.invalid(fmt.Errorf("JSON path result must be a string"))
 	}
+	if s.input.required && strings.TrimSpace(text) == "" {
+		return s.invalid(fmt.Errorf("JSON path result is empty"))
+	}
 	if err := e.value(text); err != nil {
 		return "", false, err
 	}

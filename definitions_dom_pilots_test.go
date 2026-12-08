@@ -37,9 +37,9 @@ func TestCanonicalDefinitionsDOMPilotsOffline(t *testing.T) {
 			var manifest struct {
 				Cases []struct {
 					File, URL, Title, Author string
-					DatePublished            string `json:"date_published"`
-					LeadImageURL             string `json:"lead_image_url"`
-					ExactlyOnce              []string
+					DatePublished            string   `json:"date_published"`
+					LeadImageURL             string   `json:"lead_image_url"`
+					ExactlyOnce              []string `json:"exactly_once"`
 					Contains                 []string
 					Exclude                  []string
 				}

@@ -1,12 +1,15 @@
 package definitions
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/html"
 )
 
 func TestDirectoryNumericalLimits(t *testing.T) {
@@ -32,7 +35,7 @@ func TestDirectoryNumericalLimits(t *testing.T) {
 	}
 }
 
-func TestUnreadableSourceAndSyntaxCause(t *testing.T) {
+func TestUnreadableSourceCause(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "site.yaml")
 	write(t, dir, "site.yaml", valid)
@@ -40,15 +43,19 @@ func TestUnreadableSourceAndSyntaxCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(path, 0600) })
+	if _, err := os.ReadFile(path); err == nil { //nolint:gosec // The path is inside the test's temporary directory.
+		t.Skip("mode 0 does not deny reads here, for example as root or on Windows")
+	}
 	s, err := LoadDirectory(dir)
 	if s != nil || !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("expected unreadable cause: %v", err)
 	}
-	if err = os.Chmod(path, 0600); err != nil {
-		t.Fatal(err)
-	}
+}
+
+func TestSyntaxCause(t *testing.T) {
+	dir := t.TempDir()
 	write(t, dir, "site.yaml", "schema: 1\nhosts: [unterminated\n")
-	_, err = LoadDirectory(dir)
+	_, err := LoadDirectory(dir)
 	var diagnostic *Error
 	if !errors.As(err, &diagnostic) || diagnostic.Line == 0 || diagnostic.Unwrap() == nil {
 		t.Fatalf("syntax diagnostic: %#v", diagnostic)
@@ -73,40 +80,52 @@ func write(t *testing.T, dir, name, data string) {
 }
 
 func TestLoadRejectsAtomically(t *testing.T) {
-	tests := map[string]string{
-		"empty":                   "",
-		"null":                    "null",
-		"unknown":                 valid + "transforms: []\n",
-		"unsupported capability":  valid + "capabilities: [scalar.transforms]\n",
-		"duplicate":               valid + "site: other\n",
-		"wrong version type":      strings.Replace(valid, "schema: 1", "schema: \"1\"", 1),
-		"unsupported schema":      strings.Replace(valid, "schema: 1", "schema: 2", 1),
-		"wrong host type":         strings.Replace(valid, "[example.com]", "[42]", 1),
-		"bad host":                strings.Replace(valid, "example.com", "foo.*.com", 1),
-		"selector":                strings.Replace(valid, "[[article]]", "[['[']]", 1),
-		"scalar content":          strings.Replace(valid, "[[article]]", "[article]", 1),
-		"metadata tuple":          strings.Replace(valid, "- text: h1", "- [h1, text]", 1),
-		"multiple metadata kinds": strings.Replace(valid, "- text: h1", "- text: h1\n      attribute: {selector: h1, name: title}", 1),
-		"bad attribute":           strings.Replace(valid, "- text: h1", "- attribute: {selector: h1, name: 'bad name'}", 1),
-		"missing attribute":       strings.Replace(valid, "- text: h1", "- attribute: {selector: h1}", 1),
-		"legacy option":           valid + "  disableDefaultCleaner: true\n",
-		"wrong cleaner type":      valid + "  default_cleaner: 'false'\n",
-		"unsupported operation":   valid + "  transforms: []\n",
-		"multiple documents":      valid + "---\n" + valid,
-		"anchor":                  strings.Replace(valid, "[example.com]", "&hosts [example.com]", 1),
-		"long scalar":             strings.Replace(valid, "example.com", strings.Repeat("a", MaxStringBytes+1), 1),
-		"too many items":          strings.Replace(valid, "[example.com]", "["+strings.Repeat("example.com,", MaxListItems)+"example.com]", 1),
-		"too many bytes":          strings.Repeat("# padding\n", MaxFileBytes/10+1),
+	// first is valid and shares no site or host with valid, so z.yaml fails only for its own defect.
+	first := strings.Replace(strings.Replace(valid, "site: test", "site: first", 1), "example.com", "first.example.org", 1)
+	if _, err := LoadFiles(map[string][]byte{"a.yaml": []byte(first), "z.yaml": []byte(valid)}); err != nil {
+		t.Fatalf("baseline pair rejected: %v", err)
 	}
-	for name, input := range tests {
+	tests := map[string]struct {
+		input, field string
+		// cause is the package's message; empty when the message comes from a dependency.
+		cause string
+	}{
+		"empty":                   {"", "", "EOF"},
+		"null":                    {"null", "", "expected mapping"},
+		"unknown":                 {valid + "transforms: []\n", "transforms", "unsupported field"},
+		"unsupported capability":  {valid + "capabilities: [scalar.transforms]\n", "capabilities", "unsupported field"},
+		"duplicate":               {valid + "site: other\n", "site", "duplicate key"},
+		"wrong version type":      {strings.Replace(valid, "schema: 1", "schema: \"1\"", 1), "schema", "unsupported schema; expected integer 1"},
+		"unsupported schema":      {strings.Replace(valid, "schema: 1", "schema: 2", 1), "schema", "unsupported schema; expected integer 1"},
+		"wrong host type":         {strings.Replace(valid, "[example.com]", "[42]", 1), "hosts", "expected nonempty string"},
+		"bad host":                {strings.Replace(valid, "example.com", "foo.*.com", 1), "hosts", "expected DNS hostname or explicit *.hostname"},
+		"selector":                {strings.Replace(valid, "[[article]]", "[['[']]", 1), "content.groups", ""},
+		"scalar content":          {strings.Replace(valid, "[[article]]", "[article]", 1), "content.groups", "expected nonempty sequence"},
+		"metadata tuple":          {strings.Replace(valid, "- text: h1", "- [h1, text]", 1), "metadata.title", "expected mapping"},
+		"multiple metadata kinds": {strings.Replace(valid, "- text: h1", "- text: h1\n      attribute: {selector: h1, name: title}", 1), "metadata.title", "expected exactly one text, attribute, or text_capture alternative"},
+		"bad attribute":           {strings.Replace(valid, "- text: h1", "- attribute: {selector: h1, name: 'bad name'}", 1), "metadata.title.attribute.name", "invalid attribute name"},
+		"missing attribute":       {strings.Replace(valid, "- text: h1", "- attribute: {selector: h1}", 1), "metadata.title.attribute.name", "required field"},
+		"legacy option":           {valid + "  disableDefaultCleaner: true\n", "content.disableDefaultCleaner", "unsupported field"},
+		"wrong cleaner type":      {valid + "  default_cleaner: 'false'\n", "content.default_cleaner", "expected true or false"},
+		"unsupported operation":   {valid + "  transforms: []\n", "content.transforms", "expected nonempty sequence"},
+		"multiple documents":      {valid + "---\n" + valid, "", "expected exactly one YAML document"},
+		"anchor":                  {strings.Replace(valid, "[example.com]", "&hosts [example.com]", 1), "hosts", "anchors and aliases are unsupported"},
+		"long scalar":             {strings.Replace(valid, "example.com", strings.Repeat("a", MaxStringBytes+1), 1), "hosts", "scalar byte limit exceeded"},
+		"too many items":          {strings.Replace(valid, "[example.com]", "["+strings.Repeat("example.com,", MaxListItems)+"example.com]", 1), "hosts", "list item limit exceeded"},
+		"too many bytes":          {strings.Repeat("# padding\n", MaxFileBytes/10+1), "", fmt.Sprintf("definition byte limit exceeded (file %d, total %d)", MaxFileBytes, MaxTotalBytes)},
+	}
+	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			write(t, dir, "a.yaml", valid)
-			write(t, dir, "z.yaml", input)
+			write(t, dir, "a.yaml", first)
+			write(t, dir, "z.yaml", test.input)
 			s, err := LoadDirectory(dir)
 			var diagnostic *Error
-			if s != nil || !errors.As(err, &diagnostic) || diagnostic.Source == "" || errors.Unwrap(err) == nil {
+			if s != nil || !errors.As(err, &diagnostic) || filepath.Base(diagnostic.Source) != "z.yaml" || diagnostic.Err == nil {
 				t.Fatalf("snapshot=%v error=%v", s, err)
+			}
+			if diagnostic.Field != test.field || (test.cause != "" && diagnostic.Err.Error() != test.cause) {
+				t.Fatalf("field %q cause %q, want field %q cause %q", diagnostic.Field, diagnostic.Err, test.field, test.cause)
 			}
 		})
 	}
@@ -172,6 +191,16 @@ func TestMatching(t *testing.T) {
 	}
 }
 
+func TestMetadataAttributeNameIsLowercased(t *testing.T) {
+	s, err := LoadFiles(map[string][]byte{"site.yaml": []byte(strings.Replace(valid, "- text: h1", "- attribute: {selector: h1, name: Data-Title}", 1))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Match("example.com").Title.Selectors[0].Attribute; got != "data-title" {
+		t.Fatalf("attribute name %q, want data-title to match parsed HTML", got)
+	}
+}
+
 func TestMetadataErrorOrder(t *testing.T) {
 	for want, fields := range map[string]string{
 		"metadata.title":  "  lead_image_url: x\n  author: x\n  title: x\n",
@@ -200,8 +229,25 @@ func TestContextAndStructuralLimits(t *testing.T) {
 		"[" + strings.Repeat("["+strings.Repeat("x,", 100)+"x],", 100) + "x]",
 	} {
 		write(t, dir, "bad.yaml", input)
-		if _, err := LoadDirectory(dir); err == nil {
-			t.Fatal("accepted excessive structure")
+		// Both roots are sequences, so any other cause would mean the limit did not fire first.
+		_, err = LoadDirectory(dir)
+		if !errors.As(err, &e) || e.Err.Error() != "YAML structural limit exceeded" {
+			t.Fatalf("excessive structure error: %v", err)
+		}
+	}
+}
+
+func TestRequiredJSONValueRejectsBlankResult(t *testing.T) {
+	node := &html.Node{Type: html.ElementNode, Data: "div", Attr: []html.Attribute{{Key: "data-props", Val: `{"src":"   "}`}}}
+	for _, required := range []bool{true, false} {
+		source := jsonValueSource{input: attributeInput{name: "data-props", required: required}, path: []jsonPathSegment{{field: "src"}}}
+		value, ok, err := source.read(&execution{ctx: context.Background(), remaining: MaxTransformWork}, node)
+		if required && (ok || err == nil || err.Error() != "required JSON value: JSON path result is empty") {
+			t.Fatalf("required blank result = %q, %v, %v", value, ok, err)
+		}
+		// Only required values must be nonblank; an optional blank string is still a value.
+		if !required && (value != "   " || !ok || err != nil) {
+			t.Fatalf("optional blank result = %q, %v, %v", value, ok, err)
 		}
 	}
 }

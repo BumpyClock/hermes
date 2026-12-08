@@ -280,7 +280,7 @@ func (p *validator) check(n *yaml.Node, field string, depth int) error {
 					return p.bad(child, field, "mapping keys must be strings")
 				}
 				if seen[child.Value] {
-					return p.bad(child, field+"."+child.Value, "duplicate key")
+					return p.bad(child, strings.TrimPrefix(field+"."+child.Value, "."), "duplicate key")
 				}
 				seen[child.Value] = true
 			}
@@ -445,6 +445,8 @@ func (p *validator) field(n *yaml.Node, path string) (*extractors.FieldExtractor
 			if err == nil && !attributePattern.MatchString(entry.Attribute) {
 				err = p.bad(a["name"], path+".attribute.name", "invalid attribute name")
 			}
+			// The HTML parser lowercases attribute names, as transform validation does.
+			entry.Attribute = strings.ToLower(entry.Attribute)
 		} else {
 			entry, err = p.textCapture(m["text_capture"], path+".text_capture")
 		}
