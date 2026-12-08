@@ -102,7 +102,9 @@ The manifest is strict JSON. The archive is uncompressed, bounded USTAR with
 sorted regular entries, normalized metadata and no links or extensions.
 Wire keys are exact before typed decoding; case-folded aliases cannot replace
 capability lists. All ASCII payload paths must be unique after case folding,
-and validated YAML is written with exclusive creation, never truncation.
+and archive-verified YAML is written with exclusive creation, never truncation,
+before the real loader validates it. A failed run leaves the work directory in
+place, and its contents are not loader-validated.
 `ParseManifest`, `CheckSupport`, `ReadArchive`, `ParseSuite`,
 `AuditRequirements`, and `CheckCoverage` fail closed. Requirements auditing uses
 the real loader and matcher; it does not implement a second extraction engine.
