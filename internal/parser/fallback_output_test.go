@@ -25,3 +25,15 @@ func TestLegacyLastResortTextFormats(t *testing.T) {
 		})
 	}
 }
+
+func TestLastResortSkipsWhitespaceOnlyContainers(t *testing.T) {
+	result, err := New().ParseHTMLWithContext(context.Background(),
+		"<title>Brief note</title><article>\n  </article><article><iframe>Later note</iframe></article>",
+		"https://93.184.216.34/note", &ParserOptions{Fallback: true, ContentType: "text"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Content != "Later note" {
+		t.Errorf("content = %q, want the first container with text", result.Content)
+	}
+}

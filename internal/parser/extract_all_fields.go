@@ -148,7 +148,12 @@ func (h *Hermes) extractAllFieldsWithContext(ctx context.Context, doc *goquery.D
 		}
 
 		for _, selector := range fallbackSelectors {
-			if basicContent := doc.Find(selector).First().Text(); basicContent != "" {
+			basicContent := ""
+			doc.Find(selector).EachWithBreak(func(_ int, container *goquery.Selection) bool {
+				basicContent = strings.TrimSpace(container.Text())
+				return basicContent == ""
+			})
+			if basicContent != "" {
 				// DOM text can contain literal markup from raw-text elements.
 				result.Content = formatPlainText(basicContent, opts.ContentType)
 				result.Excerpt = text.ExcerptContent(result.Content, 160)
