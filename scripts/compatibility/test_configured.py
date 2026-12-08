@@ -1,8 +1,11 @@
 import copy
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import Mock
 
-from run_configured import EXPECTED_IDS, compare_observations, observations, validate_samples
+import run
+from run_configured import EXPECTED_IDS, accept_functional, compare_observations, observations, validate_samples
 
 
 class ConfiguredCompatibilityTests(unittest.TestCase):
@@ -47,6 +50,21 @@ class ConfiguredCompatibilityTests(unittest.TestCase):
         records["nytimes.html/html"]["id"] = "arstechnica.html/html"
         with self.assertRaisesRegex(ValueError, "IDs"):
             compare_observations(records, records)
+
+    def test_failed_functional_run_cannot_become_a_reference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            source = output / "candidate"
+            source.mkdir()
+            guards = {"candidate": {"source": source, "runtime": {}, "live": None}}
+            metadata = {"source_manifest_sha256": {}}
+            report = {"differences": [], "repeat_differences": {"candidate": [{"path": "/x"}]}}
+            with self.assertRaisesRegex(RuntimeError, "nondeterministic"):
+                accept_functional(output, guards, report, False)
+            self.assertTrue(run.source_capture_failures(output, metadata))
+            report["repeat_differences"]["candidate"] = []
+            accept_functional(output, guards, report, False)
+            self.assertEqual(run.source_capture_failures(output, metadata), [])
 
 
 if __name__ == "__main__":

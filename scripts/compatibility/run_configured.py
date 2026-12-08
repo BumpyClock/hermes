@@ -67,6 +67,14 @@ def observations(log):
     return result
 
 
+def accept_functional(output, guards, report, require_equivalent):
+    """Record the functional checkpoint only for a run a later --reference may trust."""
+    if (any(report["repeat_differences"].values()) or report.get("reference_candidate_differences")
+            or (require_equivalent and report["differences"])):
+        raise RuntimeError("configured observations are nondeterministic or differ from the exact reference")
+    run.check_sources(guards, output, "functional-complete")
+
+
 def validate_samples(benchmarks, count):
     baseline, candidate = benchmarks["baseline"], benchmarks["candidate"]
     if len(baseline) != 6 or baseline.keys() != candidate.keys():
@@ -213,12 +221,9 @@ def main():
     run.write_json(output / "comparison.json", report)
     run.write_json(output / "environment.json", metadata)
     run.write_json(output / "commands.json", run.COMMANDS)
-    run.check_sources(guards, output, "functional-complete")
     if run.file_manifest(definitions) != definition_manifest:
         raise RuntimeError("captured definitions changed; no recapture attempted")
-    if (any(report["repeat_differences"].values()) or report.get("reference_candidate_differences")
-            or (args.require_equivalent and report["differences"])):
-        raise RuntimeError("configured observations are nondeterministic or differ from the exact reference")
+    accept_functional(output, guards, report, args.require_equivalent)
     if args.functional_only:
         print(json.dumps({"output": str(output), "changed_fields": len(report["differences"]),
                           "reference_differences": len(report.get("reference_candidate_differences", [])),
