@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/andybalholm/cascadia"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -109,11 +110,42 @@ func TestURLResolveReportsInvalidArticleBaseOnEveryMatch(t *testing.T) {
 	}
 }
 
+func TestNoscriptRecoverRemovesOnlyNoscriptSources(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "site.yaml", valid+`  transforms:
+    - target: root
+      noscript.recover: {source: {selector: 'noscript, .media'}, target: {selector: .slot}, position: append}
+`)
+	snapshot, err := LoadDirectory(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(`<article><div class="slot"></div>` +
+		`<noscript><img src="https://example.com/a.jpg"></noscript><div class="media"><p>keep</p></div></article>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := snapshot.Match("example.com").Content.OrderedTransforms.CopyAndExecute(context.Background(), doc.Find("article"), "https://example.com/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if output.Find(".slot img").Length() != 1 || output.Find("noscript").Length() != 0 {
+		t.Fatal("noscript image was not recovered in place of its source")
+	}
+	if output.Find(".media p").Text() != "keep" {
+		t.Fatal("non-noscript source was removed")
+	}
+}
+
 func BenchmarkURLResolveArticleBase(b *testing.B) {
 	resolve := urlResolve{input: attributeInput{name: "src"}, to: "data-src"}
 	nodes := make([]*html.Node, 1000)
 	for i := range nodes {
-		nodes[i] = &html.Node{Type: html.ElementNode, Data: "img", Attr: []html.Attribute{{Key: "src", Val: "../images/" + strconv.Itoa(i) + ".jpg"}}}
+		// data-src exists up front so every iteration overwrites it.
+		nodes[i] = &html.Node{Type: html.ElementNode, Data: "img", Attr: []html.Attribute{
+			{Key: "src", Val: "../images/" + strconv.Itoa(i) + ".jpg"},
+			{Key: "data-src"},
+		}}
 	}
 	for b.Loop() {
 		e := &execution{ctx: context.Background(), base: "https://example.com/news/2026/article.html", remaining: MaxTransformWork}

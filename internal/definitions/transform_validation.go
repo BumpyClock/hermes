@@ -455,8 +455,8 @@ func (p *validator) constructNode(n *yaml.Node, path string) (constructedNode, e
 	if a.fields["text"] != nil {
 		node.text = a.string("text", true)
 	}
-	if node.tag == "img" && node.text != "" {
-		a.reject("text", "img nodes cannot have text")
+	if (node.tag == "img" || node.tag == "br") && node.text != "" {
+		a.reject("text", node.tag+" nodes cannot have text")
 	}
 	attributes, err := p.constructedAttributes(a.fields["attributes"], path+".attributes")
 	if err != nil {
@@ -479,6 +479,12 @@ func (p *validator) constructedAttributes(n *yaml.Node, path string) ([]construc
 		if key.Kind != yaml.ScalarNode || key.Tag != "!!str" || !attributePattern.MatchString(key.Value) {
 			return nil, p.bad(key, path, "invalid attribute name")
 		}
+		name := strings.ToLower(key.Value)
+		for _, existing := range attributes {
+			if existing.name == name {
+				return nil, p.bad(key, path+"."+key.Value, "duplicate attribute name")
+			}
+		}
 		var source scalarSource
 		var err error
 		if value.Kind == yaml.ScalarNode && value.Tag == "!!str" {
@@ -490,7 +496,7 @@ func (p *validator) constructedAttributes(n *yaml.Node, path string) ([]construc
 				return nil, err
 			}
 		}
-		attributes = append(attributes, constructedAttribute{name: strings.ToLower(key.Value), source: source})
+		attributes = append(attributes, constructedAttribute{name: name, source: source})
 	}
 	return attributes, nil
 }
