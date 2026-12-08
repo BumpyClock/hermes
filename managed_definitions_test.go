@@ -695,7 +695,7 @@ func TestLoadManagedDefinitionsRepairsDamagedCachedSnapshot(t *testing.T) {
 			}
 			t.Cleanup(func() {
 				entries, err := os.ReadDir(outside)
-				got, readErr := os.ReadFile(sentinel)
+				got, readErr := os.ReadFile(sentinel) //nolint:gosec // The test created this file in its own temporary directory.
 				if err != nil || len(entries) != 1 || readErr != nil || string(got) != "outside" {
 					t.Errorf("repair wrote outside the cache: entries %v, sentinel %q", entries, got)
 				}
@@ -720,7 +720,7 @@ func TestLoadManagedDefinitionsRepairsDamagedCachedSnapshot(t *testing.T) {
 					t.Fatalf("online load over damaged cache = %+v", repaired)
 				}
 				for file, want := range map[string][]byte{"bundle.tar": archive, "manifest.json": manifest} {
-					got, err := os.ReadFile(filepath.Join(directory, file))
+					got, err := os.ReadFile(filepath.Join(directory, file)) //nolint:gosec // The path is inside the test's temporary cache.
 					if err != nil || !bytes.Equal(got, want) {
 						t.Fatalf("stored %s after repair: %d bytes, err %v; want the %d validated bytes", file, len(got), err, len(want))
 					}
